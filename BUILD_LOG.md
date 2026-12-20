@@ -164,3 +164,17 @@
 - Git status could not be obtained because this workspace is not a Git repository. The root `.gitignore` excludes `.env`; `.env` presence was checked without reading values. A known-token-pattern scan found no matches in project source/build files, and no server-secret environment names appeared in frontend source. Secret values were not printed.
 - No Gemini, Stack Exchange, Groundsocial, other provider, pipeline, or scheduler calls were made. MongoDB access was read-only; the only generated output refreshed was `output/share_of_voice_evidence.csv`.
 - Offline verification: `.\.venv\Scripts\python.exe -m pytest -q -m "not integration"` — **72 passed, 1 deselected**; frontend typecheck passed; production build passed (191 modules transformed). Deployment and production readiness remain unverified.
+
+## Deployment preparation and assignment-critical fixes (2026-12-20)
+
+- Fixed content verification to match each draft against its original persisted source title and source URL, instead of requiring the editorial H1 to equal the grouped question. The three existing Markdown drafts remain unchanged and are now eligible for the content API.
+- Exposed `/questions` collection summary and persisted exclusion provenance. The UI now shows processed source records, selected groups, excluded records, original URLs, reasons, dates, and rule versions.
+- Added completed-run-only filtering for the SOV historical trend. Legacy rows and incomplete runs are excluded; answer mentions remain separate from citation metadata.
+- Added offline tests for repeated stable-ID source ingestion and genuinely new stable-ID appends.
+- Added a gated scheduled-pipeline entry point and retained `max_instances=1`, `coalesce=True`, and `replace_existing=True`. The web service scheduler remains disabled; the Render cron service is configured as the one weekly execution path.
+- Added production API URL validation: production builds require an HTTPS `VITE_API_BASE_URL`; localhost is development-only.
+- Added public lightweight `/health`, `render.yaml`, `firebase.json`, `.firebaserc`, and production/development environment examples.
+- Git was initialized at the project root and a clean release commit was created: `aa6d1cc12483bf79d4131ab133bf978d25b18a97`. `.env`, `data/`, virtualenv, node modules, caches, and `frontend/dist` are ignored and were not staged.
+- Offline verification: backend **75 passed, 1 deselected**; frontend tests **5 passed**; frontend typecheck passed; production frontend build passed (193 modules transformed); production-mode FastAPI startup served `/health` with HTTP 200 on an isolated local port; `render.yaml` parsed with one web and one cron service.
+- Firebase project `pilgrim-geo-intelligence` was created and the default Hosting URL is `https://pilgrim-geo-intelligence.web.app`. Hosting was not deployed because the actual Render backend URL is unavailable.
+- Render deployment remains blocked at Render/GitHub authentication. No Render API key or CLI was available, and the browser login page required user sign-in/authorization. No live public URL or deployment success is claimed.

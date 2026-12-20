@@ -206,6 +206,17 @@ python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8001 --workers 1
 
 In production the interactive OpenAPI docs are disabled, and API responses include no-store, anti-framing, MIME-sniffing and referrer-policy headers (plus HSTS). The command binds only to loopback; configure the reverse proxy to terminate TLS and forward only from its trusted address. This is deployment guidance, not a deployment verification.
 
+## Render and Firebase deployment files
+
+- `render.yaml` defines a single-worker FastAPI web service and a separate weekly cron service. The web service keeps metered operations and the in-process scheduler disabled. The cron service uses the gated `run_scheduled_pipeline()` entry point and is the only scheduled execution path.
+- `firebase.json` publishes `frontend/dist` and rewrites all hosting routes to `index.html`.
+- `.firebaserc` selects the Firebase project `pilgrim-geo-intelligence`.
+- Production frontend builds require `VITE_API_BASE_URL` to be an HTTPS URL; localhost is accepted only for development.
+- `CORS_ORIGINS` must be set to the actual Firebase Hosting origin(s) in Render. The expected public origins are `https://pilgrim-geo-intelligence.web.app` and `https://pilgrim-geo-intelligence.firebaseapp.com`.
+- Render secrets must be entered in the Render dashboard or secret manager. Never put `MONGODB_URI`, `API_AUTH_PASSWORD`, or `GEMINI_API_KEY` in Firebase/Vite variables.
+
+The Firebase project has been created, but no Hosting deployment was made because the Render backend URL is not yet available. The public Firebase URL is therefore not verified. Render deployment remains blocked at Render/GitHub authentication; no live backend URL is claimed.
+
 The backend uses one shared operator credential with HTTP Basic authentication; it has no individual accounts, role-based permissions, MFA, credential rotation workflow, or self-service session management. Authorization is therefore operator-wide, while provider actions remain separately protected by the existing default-off configuration gates. Credentials are sent on each API request: HTTPS is mandatory in production, and no cookie-based session is used. API validation errors and unexpected server errors return sanitized messages; operational logs record authentication failures, throttling and exception types without logging credentials or raw exception messages. MongoDB connectivity is checked by authenticated `/ready`; source and run indexes are created idempotently on first persistence write. A storage outage is surfaced as not-ready or a sanitized API failure rather than a successful empty result.
 
 The frontend package has a small Node test suite and no lint script; TypeScript typecheck and production build are also available checks. No hosted deployment, penetration test, TLS termination, production monitoring, or production security certification is claimed. The controlled collection persisted 20 Stack Exchange records (18 Medical Sciences, 2 Biology); no records came from Chemistry. Those records produced three single-source groups and three editorial drafts; the limited sample does not establish customer demand. The latest recorded Gemini run has eight successful answers, no detected mentions of the six tracked brands, and unavailable citation metadata for all eight answers; this is model-output evidence, not market visibility. No hosted deployment or production readiness is claimed.
