@@ -1,0 +1,125 @@
+run_id,question_set_version,question_index,model,evaluated_at,question,answer_status,brands_mentioned,citation_status,official_cited_brands,source_urls,other_urls,grounding_metadata_available,grounding_metadata,citation_metadata,answer_text,finish_reason,error_type,error_code
+,hair-buyer-questions-v1,,gemini-2.5-flash,,What should I consider when choosing a hair-care routine for hair shedding?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"When choosing a hair-care routine for hair shedding, consider the following factors:
+
+* **Identify the Underlying Cause:** Hair shedding can be triggered by stress, hormonal shifts, nutritional deficiencies, or hair styling practices. A routine should address the suspected cause rather than just the symptoms.
+* **Scalp Health:** A clean, balanced scalp supports healthy hair growth. Consider clarifying or gentle, sulfate-free shampoos to prevent product buildup and irritation without stripping natural oils.
+* **Gentle Cleansing and Detangling:** Minimize mechanical stress on the hair. Use a wide-tooth comb on damp hair, starting from the ends and working upward, and avoid tight hairstyles that cause tension.
+* **Product Formulations:** Look for lightweight products that do not weigh the hair down. Strengthening ingredients like biotin, keratin, or amino acids can help reinforce the hair shaft to reduce breakage, though they do not stop natural shedding from the follicle.
+* **Consult a Professional:** If excessive shedding persists, consult a dermatologist or trichologist to rule out underlying medical conditions or patterned hair loss.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,How can I compare hair-growth products without relying on exaggerated promises?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"To compare hair-growth products objectively without relying on marketing claims, evaluate them using the following criteria:
+
+* **Examine the Active Ingredients:** Look for scientifically studied ingredients with known mechanisms, such as minoxidil, ketoconazole, or specific peptides, rather than proprietary blends with undisclosed concentrations.
+* **Review Clinical Evidence:** Check whether the manufacturer provides independent, peer-reviewed clinical trials on the final product formulation, rather than relying solely on testimonials or studies of individual ingredients.
+* **Understand the Mechanism:** Differentiate between products designed to stimulate follicles (e.g., topicals) and those aimed at improving the appearance of existing hair strength (e.g., protein treatments or conditioning agents). 
+* **Assess Realistic Timelines:** Keep in mind that biological hair growth cycles are slow. Legitimate products generally require three to six months of consistent use before noticeable changes occur.
+* **Consult Professionals:** Discuss options with a dermatologist or trichologist to identify the underlying cause of hair thinning, as treatments vary significantly depending on whether the cause is hormonal, nutritional, or stress-related.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,What questions should I ask a qualified professional about persistent hair loss?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"When consulting a qualified professional, such as a dermatologist or trichologist, about persistent hair loss, consider asking the following questions:
+
+* **What is the underlying cause?** Ask whether the hair loss is related to genetics, hormones, nutritional deficiencies, stress, an autoimmune condition, or scalp health, and inquire about diagnostic tests (such as blood work or a scalp biopsy) to confirm the cause.
+* **Is the condition temporary or progressive?** Understand whether the hair loss is expected to stabilize on its own or worsen over time without intervention.
+* **What are the appropriate treatment options?** Discuss the range of medically backed treatments available for your specific condition, including topical treatments, oral medications, procedures, or lifestyle adjustments.
+* **What are the potential side effects and timelines?** Ask about the risks associated with recommended treatments and how long it typically takes to see noticeable results.
+* **How should my current hair-care routine be adjusted?** Inquire if certain styling practices, products, or frequencies of washing are exacerbating the issue and what changes you should make.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,What should I look for when choosing a shampoo for a sensitive scalp?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"When choosing a shampoo for a sensitive scalp, look for the following features:
+
+* **Gentle Surfactants:** Choose formulas that use mild cleansers (such as sodium cocoyl isethionate or coco-glucoside) rather than harsher detergents like sodium lauryl sulfate (SLS), which can strip natural oils and cause irritation.
+* **Fragrance-Free or Low-Fragrance:** Synthetic fragrances and essential oils are common triggers for contact dermatitis and irritation. Look for labels stating ""fragrance-free"" or ""hypoallergenic.""
+* **Minimal Ingredients:** Shampoos with shorter ingredient lists reduce the likelihood of a reaction to potential allergens or irritants.
+* **Balanced pH:** A pH level close to the scalp's natural acidity (around 4.5 to 5.5) helps maintain the skin barrier.
+* **Soothing Additives:** Ingredients like colloidal oatmeal, aloe vera, bisabolol, or allantoin can help calm inflammation and discomfort.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,How can I track whether a change in my hair-care routine suits me?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"To track whether a change in your hair-care routine is effective, monitor the following indicators over a period of four to six weeks:
+
+*   **Scalp Comfort:** Check for changes in dryness, irritation, flaking, or excessive oil production.
+*   **Texture and Manageability:** Assess how easily the hair detangles, how it responds to styling, and whether it feels excessively dry, brittle, or weighed down.
+*   **Elasticity and Strength:** Observe whether the hair stretches and returns to its natural state without easily snapping, and monitor for changes in breakage or split ends.
+*   **Shedding:** Keep track of normal daily hair fall versus unusual breakage. 
+
+Taking consistent, well-lit photos under the same lighting conditions every two weeks can help document gradual changes in shine, density, and overall appearance. Because hair grows slowly—roughly half an inch per month—allow adequate time for new growth to reflect the effects of the routine change.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,What information is useful to record when I notice increased hair shedding?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"When tracking increased hair shedding, it is useful to record the following information:
+
+*   **Timeline:** Note when the shedding started, whether it is constant or comes in waves, and if it has worsened over time.
+*   **Physical Patterns:** Observe where the hair loss is occurring (e.g., a receding hairline, overall thinning, patchy spots, or shedding from the root versus breakage along the shaft).
+*   **Daily Habits and Styling:** Document recent changes in hair care routines, such as new chemical treatments, tight hairstyles, heat styling frequency, or changes in shampooing habits.
+*   **Health and Lifestyle Factors:** Track recent stressors, significant illnesses, fevers, surgeries, rapid weight loss, or major dietary changes.
+*   **Medications and Supplements:** List any new prescriptions, over-the-counter medications, or vitamins started or stopped recently.
+*   **Associated Symptoms:** Note if the shedding is accompanied by scalp pain, itching, redness, flaking, or fatigue.
+
+Recording these details can help identify potential triggers or provide a clear history if you choose to consult a dermatologist or healthcare professional.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,How do I evaluate claims made by hair oils and scalp products?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"To evaluate claims made by hair oils and scalp products, consider the following criteria:
+
+*   **Understand the Ingredient List:** Look at the primary ingredients rather than marketing buzzwords. Oils (such as argan, jojoba, or coconut) primarily provide moisture, sealing, or conditioning to the hair shaft. Active ingredients intended for the scalp (such as ketoconazole, salicylic acid, or minoxidil) should be clearly identified if treating specific conditions like dandruff or hair thinning.
+*   **Differentiate Between Hair and Scalp Benefits:** Products formulated for the hair shaft generally coat the hair to smooth cuticles and reduce frizz; they do not penetrate the follicle to alter hair growth. Conversely, products marketed for scalp health typically focus on the skin barrier, microbiome, or follicle stimulation. 
+*   **Examine the Nature of the Claim:** Cosmetic products are regulated to improve the appearance and feel of hair and skin, not to cure medical conditions. Claims of ""curing"" hair loss, reversing graying, or permanently repairing damaged hair are generally not supported by standard cosmetic formulations. 
+*   **Check for Clinical Testing and Transparency:** Reputable brands often provide transparent ingredient concentrations and may reference dermatological testing or clinical trials to support their efficacy claims. 
+*   **Assess Personal Fit:** Effectiveness depends on individual hair porosity, texture, scalp type (oily, dry, or sensitive), and underlying causes of any scalp concerns. Patch testing new products can help determine skin tolerance before full application.",,,
+,hair-buyer-questions-v1,,gemini-2.5-flash,,What are practical ways to simplify a hair-care routine?,legacy_unverified,[],legacy_unverified,[],[],[],false,null,null,"To simplify a hair-care routine, consider the following practical approaches:
+
+*   **Reduce wash frequency:** Shampooing less often (2 to 3 times a week, depending on hair type and activity level) preserves natural oils and cuts down on styling time.
+*   **Streamline product use:** Focus on the essentials—a gentle cleanser, a suitable conditioner, and perhaps one multi-purpose styling product, such as a leave-in conditioner or heat protectant.
+*   **Embrace natural texture:** Minimize the use of heat-styling tools (like blow dryers, straighteners, and curling irons) by allowing hair to air-dry and working with its natural wave or curl pattern.
+*   **Opt for low-maintenance cuts:** Choose a hairstyle that complements your hair's natural growth pattern and requires minimal daily manipulation or trimming.
+*   **Consolidate steps:** Look for combination products, such as 2-in-1 formulas or multi-benefit sprays, to reduce the number of steps in the shower and styling routine.",,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,1,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,What should I consider when choosing a hair-care routine for hair shedding?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"When choosing a hair-care routine for hair shedding, consider the following factors:
+
+* **Identify the Root Cause:** Shedding can be influenced by various factors, including stress, hormonal fluctuations, nutritional deficiencies, and physical trauma to the hair. If shedding is sudden or severe, consulting a dermatologist or healthcare provider is recommended to rule out underlying medical conditions.
+* **Gentle Cleansing and Handling:** Minimize tension and friction on the scalp and hair. Use a mild shampoo, focus cleansing on the scalp rather than the lengths, and detangle gently—preferably while hair is damp and coated with a conditioner or slip agent, starting from the ends and working upward.
+* **Scalp Health:** A healthy scalp environment supports normal hair growth. Look for routines that keep the scalp clean and balanced without causing irritation or dryness.
+* **Ingredients to Support Strength:** Select products formulated to strengthen the hair fiber and minimize breakage, which can sometimes be mistaken for root shedding. Ingredients like proteins and amino acids can temporarily reinforce the hair shaft.
+* **Avoid Excessive Heat and Chemical Stress:** Limit the use of high-heat styling tools and harsh chemical treatments, such as bleaching or frequent relaxing, which can weaken hair and increase breakage-related hair fall. 
+* **Patience and Consistency:** Hair grows in distinct cycles, and it often takes several weeks or months of a consistent routine or lifestyle adjustment to notice a reduction in shedding.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,2,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,How can I compare hair-growth products without relying on exaggerated promises?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"To compare hair-growth products objectively without relying on marketing claims, evaluate them using the following criteria:
+
+* **Active Ingredients:** Look for ingredients backed by clinical research and dermatological consensus, such as minoxidil, ketoconazole, or specific peptides. Verify that the concentration of the active ingredient aligns with clinically tested levels.
+* **Mechanism of Action:** Understand how the product claims to work (e.g., stimulating follicles, blocking DHT, or improving scalp health) and whether that aligns with the specific cause of your hair thinning.
+* **Clinical Evidence:** Check if the brand provides independent, peer-reviewed clinical trials supporting its specific formula, rather than relying on consumer satisfaction surveys or studies on individual ingredients alone.
+* **Usage Commitment and Cost:** Consider the long-term practicality. Most hair-growth treatments require continuous, long-term use to maintain results, making daily compliance and ongoing cost important factors in your comparison.
+* **Regulatory Oversight:** Determine whether the product is regulated as a cosmetic or a drug (such as FDA-approved OTC medications), which dictates the level of pre-market safety and efficacy testing required.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,3,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,What questions should I ask a qualified professional about persistent hair loss?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"When consulting a qualified professional, such as a dermatologist or trichologist, about persistent hair loss, consider asking the following questions:
+
+* **What is the underlying cause?** Ask whether the hair loss is related to genetics, hormones, nutritional deficiencies, stress, an autoimmune condition, or scalp health.
+* **What diagnostic tests are needed?** Inquire if blood work, hormone panels, a scalp biopsy, or other evaluations are necessary to confirm the cause.
+* **What is the prognosis?** Ask whether the hair loss is temporary or progressive, and if the hair is likely to regrow with or without intervention.
+* **What treatment options are available?** Discuss the potential benefits and limitations of topical treatments, oral medications, procedures (such as PRP therapy), or lifestyle adjustments.
+* **What are the potential side effects?** Understand the risks associated with any recommended treatments or medications.
+* **How long before I see results?** Ask about the realistic timeline for halting hair loss and observing new growth.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,4,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,What should I look for when choosing a shampoo for a sensitive scalp?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"When choosing a shampoo for a sensitive scalp, look for the following features:
+
+*   **Gentle Surfactants:** Choose sulfate-free formulas (such as those using glucosides or isethionates) that cleanse without stripping natural oils or causing irritation.
+*   **Fragrance-Free or Low-Fragrance:** Synthetic fragrances and essential oils are common triggers for scalp sensitivity and contact dermatitis. 
+*   **Hypoallergenic and Dermatologist-Tested:** Look for products that have been tested for allergy safety on sensitive skin.
+*   **Soothing Ingredients:** Formulations containing ingredients like colloidal oatmeal, bisabolol, allantoin, or panthenol can help calm redness and discomfort.
+*   **Balanced pH:** A pH level close to the scalp's natural acidity (around 4.5 to 5.5) helps maintain the skin barrier. 
+
+If scalp sensitivity persists, causes pain, or is accompanied by severe flaking or bleeding, consult a dermatologist to rule out underlying conditions like eczema, psoriasis, or contact dermatitis.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,5,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,How can I track whether a change in my hair-care routine suits me?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"To evaluate whether a new hair-care routine is effective, monitor changes in your hair's condition over a consistent period, typically four to six weeks, which aligns with a standard hair growth and shedding cycle. 
+
+Key indicators to track include:
+* **Texture and Manageability:** Assess changes in softness, frizz levels, ease of detangling, and how well the hair holds styling.
+* **Scalp Health:** Note any changes in oil production, dryness, flaking, or irritation.
+* **Strength and Elasticity:** Observe whether the hair feels more brittle or resilient, particularly when wet.
+* **Shedding and Breakage:** Keep track of the amount of hair lost during washing and brushing, distinguishing between natural daily shedding (roots attached) and breakage (snapped shafts).
+
+Documenting these factors through regular notes or photos can help determine if the routine meets your hair-care goals. If you experience persistent scalp irritation, increased shedding, or worsening hair damage, discontinue the routine.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,6,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,What information is useful to record when I notice increased hair shedding?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"When experiencing increased hair shedding, recording the following information can be useful for identifying patterns or sharing with a healthcare provider or dermatologist:
+
+* **Timeline:** Note when the increased shedding started and whether it is sudden or gradual.
+* **Volume:** Estimate the amount of hair lost (e.g., more strands on a hairbrush, in the shower drain, or on clothing).
+* **Diet and Nutrition:** Record recent changes in diet, caloric intake, weight fluctuations, or the introduction of new supplements.
+* **Health and Stress:** Document major physical or psychological stressors, recent illnesses, fevers, surgeries, or new medications.
+* **Hair Care Practices:** Note any recent changes in hair care routines, such as chemical treatments, coloring, tight hairstyles, or new hair products.
+* **Scalp Condition:** Observe any accompanying symptoms such as itching, redness, flaking, or pain.
+* **Hormonal Factors:** For women, track changes related to pregnancy, postpartum recovery, discontinuation of birth control, or menopause.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,7,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,How do I evaluate claims made by hair oils and scalp products?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"To evaluate claims made by hair oils and scalp products, consider the following criteria:
+
+*   **Distinguish Between Ingredients and Formulation:** A product may contain a beneficial ingredient, but its overall efficacy depends on its concentration and how it is formulated. Look at the ingredient list (INCI) to see where the active ingredient falls; ingredients are listed in descending order of concentration.
+*   **Evaluate the Mechanism of Action:** Understand what the product is realistically capable of doing based on its physical properties. Oils generally function as occlusives to seal in moisture or as emollients to smooth the hair cuticle. They cannot structurally repair split ends or permanently alter hair growth from the follicle unless they contain clinically proven pharmacological agents (such as minoxidil for hair loss).
+*   **Examine Clinical Versus Marketing Language:** Differentiate between rigorously tested clinical claims and vague marketing terms like ""rejuvenating,"" ""miracle,"" or ""clinical-sounding"" names that lack independent backing. Check if the brand provides transparent details about testing methodologies or sample sizes.
+*   **Identify Your Specific Goal:** Match the product type to your primary concern. Scalp products typically target the skin barrier, microbiome balance, or sebum production (using ingredients like salicylic acid or ketoconazole), whereas hair oils target the hair shaft to reduce friction and moisture loss. 
+*   **Assess Personal Sensitivities:** High-fragrance formulas or heavy botanical oils can sometimes cause contact dermatitis or follicular occlusion (buildup) on the scalp. Patch-testing is recommended regardless of marketing claims.",STOP,,
+98e99d1211ac485e9096f9f9dbcb2a28,hair-buyer-questions-v1,8,gemini-2.5-flash,2026-12-20T11:54:02.151153+00:00,What are practical ways to simplify a hair-care routine?,success,[],citation_metadata_unavailable,[],[],[],false,null,null,"To simplify a hair-care routine, consider the following practical approaches:
+
+*   **Reduce washing frequency:** Washing hair less often saves time and preserves natural scalp oils. Many people find success washing two to three times a week, depending on hair type and activity level.
+*   **Streamline product use:** Minimize the number of styling and treatment products. A basic routine typically requires only a suitable cleanser (shampoo) and a hydrator (conditioner or leave-in conditioner).
+*   **Embrace natural textures:** Reduce reliance on heat-styling tools like blow dryers, straighteners, and curling irons. Allowing hair to air-dry and wearing natural styles cuts down daily styling time significantly.
+*   **Opt for multi-tasking products:** Use products that serve dual purposes, such as a shampoo-conditioner combination, a detangling leave-in conditioner with heat protection, or styling creams that also provide UV protection.
+*   **Establish a consistent schedule:** Pick specific days for deeper maintenance tasks, such as hair masks or trims, rather than attempting complex treatments daily.",STOP,,

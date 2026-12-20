@@ -1,0 +1,79 @@
+services:
+  - type: web
+    name: pilgrim-geo-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: APP_ENVIRONMENT
+        value: production
+      - key: MONGODB_DATABASE
+        value: pilgrim_geo_engine
+      - key: SOURCE_PROVIDER
+        value: stackexchange
+      - key: STACKEXCHANGE_SITE
+        value: medicalsciences
+      - key: STACKEXCHANGE_MAX_PAGES
+        value: 1
+      - key: ALLOW_METERED_OPERATIONS
+        value: false
+      - key: ALLOW_SOV_EVALUATION
+        value: false
+      - key: SCHEDULER_ENABLED
+        value: false
+      - key: RETRY_ATTEMPTS
+        value: 3
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: 20
+      - key: MONGODB_URI
+        sync: false
+      - key: API_AUTH_USERNAME
+        sync: false
+      - key: API_AUTH_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: cron
+    name: pilgrim-geo-weekly
+    runtime: python
+    plan: free
+    schedule: "0 9 * * 1"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -c "from backend.app.services.scheduler import run_scheduled_pipeline; run_scheduled_pipeline()"
+    envVars:
+      - key: APP_ENVIRONMENT
+        value: production
+      - key: MONGODB_DATABASE
+        value: pilgrim_geo_engine
+      - key: SOURCE_PROVIDER
+        value: stackexchange
+      - key: STACKEXCHANGE_SITE
+        value: medicalsciences
+      - key: STACKEXCHANGE_MAX_PAGES
+        value: 1
+      - key: ALLOW_METERED_OPERATIONS
+        value: true
+      - key: ALLOW_SOV_EVALUATION
+        value: false
+      - key: SCHEDULER_ENABLED
+        value: true
+      - key: RETRY_ATTEMPTS
+        value: 3
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: 20
+      - key: MONGODB_URI
+        sync: false
+      - key: API_AUTH_USERNAME
+        sync: false
+      - key: API_AUTH_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
