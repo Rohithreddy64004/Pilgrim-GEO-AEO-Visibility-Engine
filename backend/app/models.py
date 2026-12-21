@@ -131,6 +131,7 @@ class PipelineRun(BaseModel):
     status: Literal["running", "completed", "partial", "failed"]
     source_mode: str | None = None
     sources_added: int = 0
+    duplicates_skipped: int = 0
     questions_extracted: int = 0
     question_groups: int = 0
     visibility_rows: int = 0

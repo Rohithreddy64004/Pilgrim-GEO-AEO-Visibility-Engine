@@ -22,11 +22,13 @@ _AUTH_HEADERS = {
 
 def test_api_requires_operator_credentials(monkeypatch):
     with TestClient(app) as client:
-        missing = client.get("/dashboard")
+        public_dashboard = client.get("/dashboard")
+        protected_write = client.post("/pipeline/run")
         authenticated = client.get("/auth/check", headers=_AUTH_HEADERS)
 
-    assert missing.status_code == 401
-    assert missing.json() == {"detail": "Authentication required."}
+    assert public_dashboard.status_code == 200
+    assert protected_write.status_code == 401
+    assert protected_write.json() == {"detail": "Authentication required."}
     assert authenticated.status_code == 200
     assert authenticated.json() == {"authenticated": True}
 
@@ -36,6 +38,37 @@ def test_api_requires_operator_credentials(monkeypatch):
         public_health = client.get("/health")
     assert public_health.status_code == 200
     assert public_health.json()["status"] == "ok"
+
+
+def test_public_read_only_routes_work_without_credentials():
+    paths = [
+        "/health",
+        "/dashboard",
+        "/questions",
+        "/share-of-voice",
+        "/content",
+        "/exports/questions.csv",
+        "/exports/share-of-voice.csv",
+        "/exports/share-of-voice-evidence.csv",
+    ]
+    with TestClient(app) as client:
+        responses = [client.get(path) for path in paths]
+
+    assert all(response.status_code == 200 for response in responses)
+
+
+def test_protected_write_routes_still_require_credentials(monkeypatch):
+    monkeypatch.setattr(security, "rate_limiter", RequestRateLimiter())
+    paths = [
+        "/ingestion",
+        "/share-of-voice/run",
+        "/pipeline/run",
+    ]
+    with TestClient(app) as client:
+        responses = [client.post(path) for path in paths]
+
+    assert all(response.status_code == 401 for response in responses)
+    assert all(response.json() == {"detail": "Authentication required."} for response in responses)
 
 
 def test_sign_in_allows_repeated_success_and_only_throttles_failed_auth(monkeypatch):

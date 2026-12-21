@@ -262,6 +262,10 @@ class PipelineRunner:
             ingestion = self.ingest_sources()
             run.source_mode = ingestion["source_mode"]
             run.sources_added = ingestion["sources_added"]
+            run.duplicates_skipped = max(
+                ingestion["sources_seen"] - ingestion["sources_added"],
+                0,
+            )
             for warning in ingestion["warnings"]:
                 if warning not in run.warnings:
                     run.warnings.append(warning)

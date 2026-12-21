@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.app.api.routes import router
+from backend.app.api.routes import public_router, router
 from backend.app.config import settings
 from backend.app.database import close_store
 from backend.app.logging_config import configure_logging
@@ -42,6 +42,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.app_environment == "development" else None,
 )
 app.include_router(router)
+app.include_router(public_router)
 app.middleware("http")(rate_limit_requests)
 
 

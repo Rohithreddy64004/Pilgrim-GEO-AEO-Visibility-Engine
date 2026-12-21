@@ -126,6 +126,7 @@ export interface PipelineRun {
   source_mode: string | null;
   display_label: string | null;
   sources_added: number;
+  duplicates_skipped: number;
   questions_extracted: number;
   question_groups: number;
   visibility_rows: number;

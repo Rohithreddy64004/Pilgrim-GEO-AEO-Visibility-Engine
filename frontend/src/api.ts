@@ -28,22 +28,7 @@ if (
     "VITE_API_BASE_URL must be an HTTPS URL for a production frontend build.",
   );
 }
-let apiAuthorization: string | null = null;
-let inFlightAppData: {
-  authorization: string | null;
-  promise: Promise<AppData>;
-} | null = null;
-
-function encodeCredentials(username: string, password: string): string {
-  const bytes = new TextEncoder().encode(`${username}:${password}`);
-  let binary = "";
-  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-  return `Basic ${btoa(binary)}`;
-}
-
-export function setApiCredentials(username: string | null, password?: string): void {
-  apiAuthorization = username === null ? null : encodeCredentials(username, password ?? "");
-}
+let inFlightAppData: Promise<AppData> | null = null;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -54,7 +39,6 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-
 type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -333,6 +317,10 @@ function parsePipelineRun(value: unknown): PipelineRun | null {
     source_mode: optionalString(value.source_mode),
     display_label: optionalString(value.display_label),
     sources_added: requiredNumber(value, "sources_added", "pipeline run"),
+    duplicates_skipped:
+      typeof value.duplicates_skipped === "number"
+        ? value.duplicates_skipped
+        : 0,
     questions_extracted: requiredNumber(value, "questions_extracted", "pipeline run"),
     question_groups: requiredNumber(value, "question_groups", "pipeline run"),
     visibility_rows: requiredNumber(value, "visibility_rows", "pipeline run"),
@@ -435,7 +423,6 @@ function parseDraft(value: unknown): VerifiedDraft {
 
 async function requestJson(path: string, init?: RequestInit, timeoutMs = 20_000): Promise<unknown> {
   const headers = new Headers(init?.headers);
-  if (apiAuthorization) headers.set("Authorization", apiAuthorization);
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
@@ -461,18 +448,15 @@ async function requestJson(path: string, init?: RequestInit, timeoutMs = 20_000)
 }
 
 export function fetchAppData(): Promise<AppData> {
-  if (inFlightAppData?.authorization === apiAuthorization) {
-    return inFlightAppData.promise;
-  }
+  if (inFlightAppData) return inFlightAppData;
   const promise = loadAppData().finally(() => {
-    if (inFlightAppData?.promise === promise) inFlightAppData = null;
+    if (inFlightAppData === promise) inFlightAppData = null;
   });
-  inFlightAppData = { authorization: apiAuthorization, promise };
+  inFlightAppData = promise;
   return promise;
 }
 
 async function loadAppData(): Promise<AppData> {
-  await requestJson("/auth/check");
   const [healthPayload, dashboardPayload, questionsPayload, visibilityPayload, contentPayload] =
     await Promise.all([
       requestJson("/health"),
@@ -550,10 +534,7 @@ export async function runPipeline(): Promise<PipelineRun> {
 }
 
 export async function downloadCsv(path: string): Promise<void> {
-  const headers = new Headers();
-  if (apiAuthorization) headers.set("Authorization", apiAuthorization);
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers,
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) {
@@ -577,8 +558,4 @@ export async function downloadCsv(path: string): Promise<void> {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000);
-}
-
-export function getApiBaseUrl(): string {
-  return API_BASE_URL;
 }

@@ -26,6 +26,7 @@ from backend.app.security import require_api_auth
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_api_auth)])
+public_router = APIRouter(tags=["public-read-only"])
 _SOURCE_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 
 
@@ -93,6 +94,7 @@ def _verified_content_drafts(store: Any) -> list[dict[str, Any]]:
 
 def _safe_pipeline_run(run: dict[str, Any]) -> dict[str, Any]:
     result = dict(run)
+    result.setdefault("duplicates_skipped", 0)
     if result.get("error"):
         result["error"] = "Execution failed. Consult protected server logs using the run ID."
     if result.get("status") == "partial" and result.get("source_mode") == "groundsocial":
@@ -144,7 +146,7 @@ def readiness() -> dict[str, Any]:
     }
 
 
-@router.get("/dashboard")
+@public_router.get("/dashboard")
 def dashboard_metrics() -> dict[str, Any]:
     store = get_store()
     sources = store.get_all("sources")
@@ -286,7 +288,7 @@ def ingest() -> dict[str, Any]:
     return PipelineRunner().ingest_sources()
 
 
-@router.get("/questions")
+@public_router.get("/questions")
 def question_groups() -> dict[str, Any]:
     store = get_store()
     sources = {
@@ -348,7 +350,7 @@ def question_groups() -> dict[str, Any]:
     }
 
 
-@router.get("/exports/questions.csv")
+@public_router.get("/exports/questions.csv")
 def export_questions_csv() -> Response:
     store = get_store()
     sources = {
@@ -368,7 +370,7 @@ def export_questions_csv() -> Response:
     )
 
 
-@router.get("/share-of-voice")
+@public_router.get("/share-of-voice")
 def share_of_voice() -> dict[str, Any]:
     store = get_store()
     documents = store.get_all("share_of_voice")
@@ -445,7 +447,7 @@ def share_of_voice() -> dict[str, Any]:
     }
 
 
-@router.get("/exports/share-of-voice-evidence.csv")
+@public_router.get("/exports/share-of-voice-evidence.csv")
 def export_share_of_voice_evidence_csv() -> Response:
     return Response(
         content=render_visibility_evidence_csv(
@@ -490,7 +492,7 @@ def execute_isolated_share_of_voice() -> dict[str, Any]:
     return run_isolated_sov_evaluation(gemini, get_store(), settings.output_dir)
 
 
-@router.get("/exports/share-of-voice.csv")
+@public_router.get("/exports/share-of-voice.csv")
 def export_share_of_voice_csv() -> Response:
     rows = [
         ShareOfVoiceRow.model_validate(
@@ -505,7 +507,7 @@ def export_share_of_voice_csv() -> Response:
     )
 
 
-@router.get("/content")
+@public_router.get("/content")
 def content_drafts() -> dict[str, Any]:
     return {"drafts": _verified_content_drafts(get_store())}
 

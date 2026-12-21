@@ -32,68 +32,33 @@ before(async () => {
 });
 
 after(async () => {
-  api?.setApiCredentials(null);
   globalThis.fetch = originalFetch;
   await vite?.close();
 });
 
-test("coalesces duplicate unauthenticated checks from StrictMode effects", async () => {
+test("fetches only public read-only endpoints without authentication", async () => {
   const requests = [];
-  api.setApiCredentials("test-operator", "test-password");
   globalThis.fetch = async (input, init) => {
     requests.push({
       path: new URL(String(input)).pathname,
       authorization: new Headers(init?.headers).get("Authorization"),
     });
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    return new Response(JSON.stringify({ detail: "Authentication required." }), {
-      status: 401,
+    return new Response(JSON.stringify({}), {
+      status: 200,
       headers: { "Content-Type": "application/json" },
     });
   };
 
-  const results = await Promise.allSettled([
-    api.fetchAppData(),
-    api.fetchAppData(),
-  ]);
-
-  assert.deepEqual(results.map((result) => result.status), ["rejected", "rejected"]);
-  assert.deepEqual(requests.map((request) => request.path), ["/auth/check"]);
-  assert.ok(requests[0].authorization?.startsWith("Basic "));
-});
-
-test("does not fetch protected dashboard data until auth check succeeds", async () => {
-  const requests = [];
-  api.setApiCredentials("test-operator", "test-password");
-  globalThis.fetch = async (input, init) => {
-    const path = new URL(String(input)).pathname;
-    requests.push({
-      path,
-      authorization: new Headers(init?.headers).get("Authorization"),
-    });
-    if (path === "/auth/check") {
-      return new Response(JSON.stringify({ authenticated: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    return new Response(JSON.stringify({ detail: "Authentication required." }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
-  };
-
-  await assert.rejects(api.fetchAppData(), (error) => error.status === 401);
+  await assert.rejects(api.fetchAppData());
 
   assert.deepEqual(requests.map((request) => request.path), [
-    "/auth/check",
     "/health",
     "/dashboard",
     "/questions",
     "/share-of-voice",
     "/content",
   ]);
-  assert.ok(requests.every((request) => request.authorization?.startsWith("Basic ")));
+  assert.ok(requests.every((request) => request.authorization === null));
 });
 
 test("keeps the root and landing-page anchors public while dashboard hashes remain private", () => {
@@ -104,15 +69,18 @@ test("keeps the root and landing-page anchors public while dashboard hashes rema
 });
 
 test("renders a public product landing page with an operator dashboard CTA", () => {
-  const markup = renderToStaticMarkup(createElement(LandingPage));
+  const markup = renderToStaticMarkup(
+    createElement(LandingPage, { data: null, loading: false, error: null }),
+  );
 
-  assert.match(markup, /Understand how AI search sees your brand\./);
+  assert.match(markup, /See how AI sees your brand\./);
   assert.match(markup, /href="\/#\/overview"/);
-  assert.match(markup, /Audience intelligence/);
-  assert.match(markup, /AI share of voice/);
-  assert.match(markup, /Content recommendations/);
-  assert.match(markup, /Source quality &amp; evidence/);
-  assert.match(markup, /no live or customer metrics shown/);
+  assert.match(markup, /AUDIENCE INTELLIGENCE/);
+  assert.match(markup, /AI SHARE OF VOICE/);
+  assert.match(markup, /CONTENT OPPORTUNITIES/);
+  assert.match(markup, /SOURCE TRANSPARENCY/);
+  assert.match(markup, /Public demo · read-only/);
+  assert.match(markup, /No persisted data/);
   assert.doesNotMatch(markup, /GEMINI_API_KEY|GROUNDSOCIAL_API_KEY|MONGODB_URI|\/api\//);
 });
 

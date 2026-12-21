@@ -178,3 +178,15 @@
 - Offline verification: backend **75 passed, 1 deselected**; frontend tests **5 passed**; frontend typecheck passed; production frontend build passed (193 modules transformed); production-mode FastAPI startup served `/health` with HTTP 200 on an isolated local port; `render.yaml` parsed with one web and one cron service.
 - Firebase project `pilgrim-geo-intelligence` was created and the default Hosting URL is `https://pilgrim-geo-intelligence.web.app`. Hosting was not deployed because the actual Render backend URL is unavailable.
 - Render deployment remains blocked at Render/GitHub authentication. No Render API key or CLI was available, and the browser login page required user sign-in/authorization. No live public URL or deployment success is claimed.
+
+## Public read-only product upgrade (2026-12-20)
+
+- Replaced the normal operator sign-in flow with public read-only dashboard access. The landing page and dashboard no longer show username/password fields or operator-account instructions.
+- Split FastAPI routing into a public read-only router for dashboard, questions, share-of-voice, content, and CSV exports, while `/auth/check`, `/ready`, ingestion, pipeline, and isolated SOV write endpoints remain authenticated.
+- Added public-read tests and protected-write tests. Public GET endpoints return HTTP 200 without credentials; protected POST endpoints return HTTP 401.
+- Rebuilt the landing page around the exact hero message “See how AI sees your brand.” It now includes a persisted-data dashboard preview, actual audience questions, current SOV rows, existing source-linked drafts, source transparency, and a how-it-works section.
+- Added a lightweight CSS-only animated beauty-tech silhouette. No Pilgrim product image asset existed in the repository, so the showcase is explicitly labeled illustrative and not actual packaging.
+- Added public read-only indicators, removed API URL exposure from the public dashboard, and disabled all live-run controls in the public UI.
+- Added question sorting by ranked priority, mentions, and latest date. Pipeline history now exposes duplicate-skipped counts where persisted or computed.
+- Browser smoke verification at local ports confirmed public landing/dashboard access, three content drafts, 20 source records, 3 groups, 17 exclusions, completed SOV evidence, historical partial Groundsocial labeling, and no console errors or horizontal overflow at mobile width.
+- Offline verification: backend **77 passed, 1 deselected**; frontend tests **4 passed**; frontend typecheck passed; production build passed (193 modules transformed). No provider call, scheduler run, database write, or metered operation was made.

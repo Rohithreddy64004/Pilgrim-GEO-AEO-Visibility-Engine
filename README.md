@@ -43,7 +43,7 @@ The pipeline records its run state and persists sources before later processing.
 - **Pipeline**: persisted run history, current configuration status, and a manual action gated by backend configuration and explicit confirmation.
 - **Sources & Data Quality**: provider records, source provenance, platform distribution, attribution/license details and ingestion events.
 
-The React client reads the configured FastAPI URL from `VITE_API_BASE_URL`; it defaults to `http://127.0.0.1:8001`. It has loading, empty and error states and does not issue pipeline requests on page load. All API routes require the configured operator's HTTP Basic credentials. The sign-in form keeps credentials in browser memory only, sends them only to the configured API URL, and provides a sign-out action; no API credential or provider key is compiled into the React bundle.
+The React client reads the configured FastAPI URL from `VITE_API_BASE_URL`; it defaults to `http://127.0.0.1:8001` only in development. It has loading, empty and error states and does not issue pipeline requests on page load. The public landing page and dashboard are read-only: public GET routes return persisted dashboard data without operator credentials, while write/admin routes remain protected by HTTP Basic authentication. No API credential or provider key is compiled into the React bundle.
 
 ## Providers and evidence
 
@@ -142,17 +142,17 @@ The server reports the computed maximum attempt count from `RETRY_ATTEMPTS`; wit
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Runtime/provider/storage configuration (credentials are never returned) |
+| GET | `/health` | Public lightweight runtime/provider/storage status |
 | GET | `/ready` | Authenticated persistence readiness check; HTTP 503 when storage is unavailable |
-| GET | `/auth/check` | Authenticated operator-credential check used by React |
-| GET | `/dashboard` | Persisted dashboard metrics, recent sources and pipeline history |
-| GET | `/questions` | Up to 30 source-verified groups with source evidence |
-| GET | `/share-of-voice` | Persisted model evaluation results |
+| GET | `/auth/check` | Authenticated operator-credential check for administrative access |
+| GET | `/dashboard` | Public persisted dashboard metrics, recent sources and pipeline history |
+| GET | `/questions` | Public up to 30 source-verified groups with source evidence and exclusions |
+| GET | `/share-of-voice` | Public persisted model evaluation results |
 | POST | `/share-of-voice/run` | Isolated fixed-question Gemini evaluation; disabled unless both explicit gates are enabled |
-| GET | `/content` | Drafts whose questions and cited URLs match persisted records |
-| GET | `/exports/questions.csv` | Download persisted question-group CSV |
-| GET | `/exports/share-of-voice.csv` | Download persisted share-of-voice CSV |
-| GET | `/exports/share-of-voice-evidence.csv` | Download per-question run status, mentions, and citation evidence |
+| GET | `/content` | Public drafts whose questions and cited URLs match persisted records |
+| GET | `/exports/questions.csv` | Public download of persisted question-group CSV |
+| GET | `/exports/share-of-voice.csv` | Public download of persisted share-of-voice CSV |
+| GET | `/exports/share-of-voice-evidence.csv` | Public download of per-question run status, mentions, and citation evidence |
 | POST | `/ingestion` | Live source ingestion; disabled unless explicitly enabled |
 | POST | `/pipeline/run` | Full pipeline; disabled unless explicitly enabled |
 

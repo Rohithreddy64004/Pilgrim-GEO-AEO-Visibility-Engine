@@ -310,6 +310,7 @@ export function QuestionsPage({ data }: { data: AppData }) {
   const groups = data.groups;
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState("all");
+  const [sortBy, setSortBy] = useState("rank");
   const platforms = useMemo(
     () => [...new Set(groups.flatMap((group) => group.sources.map((source) => source.platform)))].sort(),
     [groups],
@@ -323,6 +324,10 @@ export function QuestionsPage({ data }: { data: AppData }) {
     const matchesPlatform =
       platform === "all" || group.sources.some((source) => source.platform === platform);
     return matchesQuery && matchesPlatform;
+  }).sort((left, right) => {
+    if (sortBy === "mentions") return right.mentions - left.mentions;
+    if (sortBy === "latest") return right.latest_date.localeCompare(left.latest_date);
+    return right.rank_score - left.rank_score;
   });
 
   return (
@@ -359,6 +364,14 @@ export function QuestionsPage({ data }: { data: AppData }) {
               <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
                 <option value="all">All platforms</option>
                 {platforms.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+            <label className="select-field">
+              <span className="sr-only">Sort question groups</span>
+              <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+                <option value="rank">Ranked priority</option>
+                <option value="mentions">Most mentions</option>
+                <option value="latest">Latest date</option>
               </select>
             </label>
           </div>
@@ -725,24 +738,11 @@ export function VisibilityPage({
   rows,
   note,
   runs,
-  latestRun,
-  runEnabled,
-  maxRequestAttempts,
-  isRunning,
-  runError,
-  onRun,
 }: {
   rows: ShareOfVoiceRow[];
   note: string;
   runs: VisibilityRun[];
-  latestRun: VisibilityRun | null;
-  runEnabled: boolean;
-  maxRequestAttempts: number;
-  isRunning: boolean;
-  runError: string | null;
-  onRun: () => void;
 }) {
-  const [showRunConfirmation, setShowRunConfirmation] = useState(false);
   const evaluations = useMemo(() => {
     const unique = new Map<string, ShareOfVoiceRow>();
     for (const row of rows) unique.set(evaluationKey(row), row);
@@ -766,7 +766,7 @@ export function VisibilityPage({
       left.model.localeCompare(right.model) ||
       left.brand.localeCompare(right.brand),
   );
-  const latestAttempt = latestRun || runs[0] || null;
+  const latestAttempt = runs[0] || null;
 
   return (
     <div className="page-stack">
@@ -778,28 +778,13 @@ export function VisibilityPage({
         <div className="panel-heading panel-heading-wrap">
           <div>
             <span className="eyebrow">Isolated measurement</span>
-            <h2>Run the fixed buyer-question set</h2>
+            <h2>Latest fixed buyer-question evidence</h2>
             <p className="panel-description">
-              This action calls Gemini only. It does not ingest sources, update question groups, or generate drafts.
-              A run can make up to {maxRequestAttempts} generation attempts.
+              This public demo is read-only. It displays the completed persisted evaluation
+              and does not call Gemini or update records.
             </p>
           </div>
-          <button
-            className="button button-primary"
-            type="button"
-            disabled={!runEnabled || isRunning}
-            onClick={() => setShowRunConfirmation(true)}
-          >
-            {isRunning ? "Measuring…" : "Run SOV measurement"}
-          </button>
         </div>
-        {!runEnabled && (
-          <p className="panel-footnote">
-            Measurement is disabled. It requires `ALLOW_METERED_OPERATIONS=true`,
-            `ALLOW_SOV_EVALUATION=true`, and a configured Gemini API key.
-          </p>
-        )}
-        {runError && <p className="inline-error" role="alert">{runError}</p>}
         {latestAttempt ? (
           <div className="run-summary">
             <div className="run-summary-main">
@@ -965,47 +950,6 @@ export function VisibilityPage({
         )}
         <p className="panel-footnote">{note}</p>
       </section>
-      {showRunConfirmation && (
-        <div className="modal-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setShowRunConfirmation(false);
-        }}>
-          <section
-            className="confirmation-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="visibility-run-confirm-title"
-          >
-            <span className="modal-mark" aria-hidden="true">!</span>
-            <span className="eyebrow">Gemini API usage</span>
-            <h2 id="visibility-run-confirm-title">Run one SOV measurement?</h2>
-            <p>
-              This sends the fixed {latestAttempt?.expected_questions || 8}-question set to the configured model.
-              Up to {maxRequestAttempts} request attempts may be made. The run is stored as a separate
-              historical record; incomplete runs do not create aggregate scores.
-            </p>
-            <div className="modal-actions">
-              <button
-                className="button button-quiet"
-                type="button"
-                autoFocus
-                onClick={() => setShowRunConfirmation(false)}
-              >
-                Cancel
-              </button>
-              <button
-                className="button button-primary"
-                type="button"
-                onClick={() => {
-                  setShowRunConfirmation(false);
-                  onRun();
-                }}
-              >
-                Confirm measurement
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 }
@@ -1054,53 +998,25 @@ export function ContentPage({ drafts }: { drafts: AppData["drafts"] }) {
 
 export function PipelinePage({
   data,
-  latestRun,
-  isRunning,
-  runError,
-  onRequestRun,
 }: {
   data: AppData;
-  latestRun: PipelineRun | null;
-  isRunning: boolean;
-  runError: string | null;
-  onRequestRun: () => void;
 }) {
-  const run = latestRun || data.dashboard.latest_run;
+  const run = data.dashboard.latest_run;
   return (
     <div className="page-stack">
       <div className="notice-banner notice-amber">
         <span className="notice-mark" aria-hidden="true">!</span>
-        <p><strong>Live run warning.</strong> The configured source provider and Gemini may be contacted. Nothing runs on page load; starting a run requires a separate confirmation and backend opt-in.</p>
+        <p><strong>Public read-only demo.</strong> Collection, pipeline execution, and administrative controls are disabled. This page displays persisted history only.</p>
       </div>
-      {runError && (
-        <div className="error-banner" role="alert">
-          <strong>Pipeline request failed</strong>
-          <span>{runError}</span>
-        </div>
-      )}
       <section className="pipeline-layout">
         <article className="panel pipeline-action">
-          <span className="eyebrow">Manual execution</span>
-          <h2>Run the supported pipeline</h2>
+          <span className="eyebrow">Public demo</span>
+          <h2>Read-only pipeline history</h2>
           <p>
-            Executes ingestion, question extraction and grouping, share-of-voice
-            evaluation, and draft generation workflow. Costs may apply to external services.
+            Collection, pipeline execution, and administrative controls are disabled in this
+            public experience. Persisted history and source evidence remain visible.
           </p>
-          <button
-            className="button button-primary"
-            type="button"
-            disabled={isRunning || !data.health.metered_operations_enabled}
-            onClick={onRequestRun}
-          >
-            {isRunning
-              ? <><span className="button-spinner" aria-hidden="true" /> Running pipeline…</>
-              : data.health.metered_operations_enabled
-                ? "Review and run pipeline"
-                : "Live operations disabled"}
-          </button>
-          {!data.health.metered_operations_enabled && (
-            <p className="muted">Set ALLOW_METERED_OPERATIONS=true in the backend environment to enable live execution.</p>
-          )}
+          <span className="status-pill status-warning">Read-only public demo</span>
           <div className="pipeline-prerequisites">
             <span><i className={data.health.source_configured ? "dot dot-ready" : "dot"} />{data.health.source_provider} {data.health.source_configured ? "configured" : "not configured"}</span>
             <span><i className={data.health.gemini_configured ? "dot dot-ready" : "dot"} />Gemini {data.health.gemini_configured ? "configured" : "not configured"}</span>
@@ -1125,6 +1041,7 @@ export function PipelinePage({
                 <dd>{run.display_label || `Source mode: ${run.source_mode || "Not reported"}`}</dd>
               </div>
               <div><dt>Records added</dt><dd>{run.sources_added}</dd></div>
+              <div><dt>Duplicates skipped</dt><dd>{run.duplicates_skipped}</dd></div>
               <div><dt>Questions extracted</dt><dd>{run.questions_extracted}</dd></div>
               <div><dt>Question groups</dt><dd>{run.question_groups}</dd></div>
               <div><dt>Visibility rows</dt><dd>{run.visibility_rows}</dd></div>
@@ -1158,6 +1075,7 @@ export function PipelinePage({
                 <th scope="col">Status</th>
                 <th scope="col">Source mode / run context</th>
                 <th scope="col">Sources added</th>
+                <th scope="col">Duplicates skipped</th>
                 <th scope="col">Groups</th>
                 <th scope="col">Drafts</th>
               </tr></thead>
@@ -1168,6 +1086,7 @@ export function PipelinePage({
                     <td><StatusPill status={item.status} /></td>
                     <td>{item.display_label || item.source_mode || "Not reported"}</td>
                     <td>{item.sources_added}</td>
+                    <td>{item.duplicates_skipped}</td>
                     <td>{item.question_groups}</td>
                     <td>{item.content_drafts}</td>
                   </tr>

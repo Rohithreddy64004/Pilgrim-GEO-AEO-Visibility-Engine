@@ -39,7 +39,7 @@ export const PAGE_COPY: Record<PageKey, { eyebrow: string; title: string; descri
   pipeline: {
     eyebrow: "Operations",
     title: "Pipeline",
-    description: "Review execution history and explicitly confirm any metered live run.",
+    description: "Review persisted execution history in the public read-only demo.",
   },
   sources: {
     eyebrow: "Data integrity",
