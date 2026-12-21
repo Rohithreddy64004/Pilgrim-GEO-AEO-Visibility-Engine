@@ -190,3 +190,12 @@
 - Added question sorting by ranked priority, mentions, and latest date. Pipeline history now exposes duplicate-skipped counts where persisted or computed.
 - Browser smoke verification at local ports confirmed public landing/dashboard access, three content drafts, 20 source records, 3 groups, 17 exclusions, completed SOV evidence, historical partial Groundsocial labeling, and no console errors or horizontal overflow at mobile width.
 - Offline verification: backend **77 passed, 1 deselected**; frontend tests **4 passed**; frontend typecheck passed; production build passed (193 modules transformed). No provider call, scheduler run, database write, or metered operation was made.
+
+## Public submission repository cleanup (2026-12-21)
+
+- Audited the full tracked-file inventory and Git history before public push.
+- Removed the empty root `package-lock.json`, which had no root `package.json` and was an accidental generated artifact. Kept the required frontend `package-lock.json`.
+- Replaced the README with a public-submission guide covering architecture, local setup, environment placeholders, public/protected API routes, test commands, current evidence coverage, and deployment limitations.
+- Aligned `.env.example` with the current Stack Exchange site and backend development port.
+- Security audit: no actual secret pattern was found in the current tree or in any commit in Git history. `.env`, local database files, virtual environments, node modules, build output, caches, and Streamlit secrets remain ignored.
+- The exact public submission repository was verified as existing, public, and empty before push. No deployment was performed.
