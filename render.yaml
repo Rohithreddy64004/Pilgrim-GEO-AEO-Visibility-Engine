@@ -41,8 +41,7 @@ services:
       - key: API_AUTH_PASSWORD
         sync: false
       - key: CORS_ORIGINS
-        # Set only the exact deployed Firebase Hosting origin in Render.
-        sync: false
+        value: https://pilgrim-geo-intelligence.web.app
       - key: GEMINI_API_KEY
         sync: false
 
@@ -87,7 +86,6 @@ services:
       - key: API_AUTH_PASSWORD
         sync: false
       - key: CORS_ORIGINS
-        # Set only the exact deployed Firebase Hosting origin in Render.
-        sync: false
+        value: https://pilgrim-geo-intelligence.web.app
       - key: GEMINI_API_KEY
         sync: false

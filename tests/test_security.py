@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import SecretStr, ValidationError
 
 from backend.app.api import routes
@@ -18,6 +19,20 @@ _AUTH_HEADERS = {
     "Authorization": "Basic "
     + base64.b64encode(b"test-operator:test-password-for-api").decode("ascii")
 }
+_FIREBASE_ORIGIN = "https://pilgrim-geo-intelligence.web.app"
+
+
+def _client_with_cors(origins: str) -> TestClient:
+    config = Settings(_env_file=None, cors_origins=origins)
+    cors_app = CORSMiddleware(
+        app,
+        allow_origins=config.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Content-Disposition"],
+    )
+    return TestClient(cors_app)
 
 
 def test_api_requires_operator_credentials(monkeypatch):
@@ -251,3 +266,72 @@ def test_disallowed_cors_origin_is_not_reflected():
         )
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_firebase_origin_get_and_preflight_preserve_api_access_controls(monkeypatch):
+    monkeypatch.setattr(security, "rate_limiter", RequestRateLimiter())
+    with _client_with_cors(
+        " http://localhost:5173/ , " + _FIREBASE_ORIGIN + "/ "
+    ) as client:
+        preflight = client.options(
+            "/pipeline/run",
+            headers={
+                "Origin": _FIREBASE_ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        health = client.get("/health", headers={"Origin": _FIREBASE_ORIGIN})
+        protected_write = client.post(
+            "/pipeline/run",
+            headers={"Origin": _FIREBASE_ORIGIN},
+        )
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == _FIREBASE_ORIGIN
+    assert "POST" in preflight.headers["access-control-allow-methods"]
+    allowed_headers = preflight.headers["access-control-allow-headers"].casefold()
+    assert "authorization" in allowed_headers
+    assert "content-type" in allowed_headers
+    assert health.status_code == 200
+    assert health.headers["access-control-allow-origin"] == _FIREBASE_ORIGIN
+    assert health.json()["status"] == "ok"
+    assert protected_write.status_code == 401
+    assert protected_write.headers["access-control-allow-origin"] == _FIREBASE_ORIGIN
+    assert protected_write.json() == {"detail": "Authentication required."}
+
+
+def test_unapproved_origin_cannot_read_or_preflight():
+    with _client_with_cors(_FIREBASE_ORIGIN) as client:
+        read = client.get(
+            "/health",
+            headers={"Origin": "https://attacker.example"},
+        )
+        preflight = client.options(
+            "/pipeline/run",
+            headers={
+                "Origin": "https://attacker.example",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+
+    assert read.status_code == 200
+    assert "access-control-allow-origin" not in read.headers
+    assert preflight.status_code == 400
+    assert "access-control-allow-origin" not in preflight.headers
+
+
+def test_production_frontend_origin_normalizes_comma_separated_configuration():
+    config = Settings(
+        _env_file=None,
+        cors_origins=(
+            " https://pilgrim-geo-intelligence.web.app/ , "
+            "https://admin.example.com/ "
+        ),
+    )
+
+    assert config.cors_origin_list == [
+        _FIREBASE_ORIGIN,
+        "https://admin.example.com",
+    ]
