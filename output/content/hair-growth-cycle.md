@@ -5,6 +5,12 @@
 > **Evidence boundary:** This draft is prompted by one Stack Exchange Biology community question. That discussion is not clinical evidence or verified Pilgrim customer research, and the question itself does not establish an answer. The educational details below need independent fact-checking before publication.
 >
 > **Product note:** No Pilgrim product is recommended. A verified product catalog was not supplied.
+>
+> **Search intent:** Informational / comparison. **Target audience:** Adults asking how the scalp-hair growth cycle may differ between men and women.
+>
+> **Suggested title:** Hair Growth Cycle: What Are the Stages, and Does It Differ Between Men and Women?
+>
+> **Meta description:** A cautious, source-aware overview of scalp-hair cycle stages and the limits of comparing growth-phase duration between men and women.
 
 ## Quick answer
 

@@ -28,7 +28,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         if scheduler is not None:
-            scheduler.shutdown(wait=False)
+            scheduler.shutdown(wait=True)
         close_store()
 
 
@@ -56,8 +56,12 @@ def health() -> dict[str, object]:
         "groundsocial_configured": settings.groundsocial_configured,
         "gemini_configured": settings.gemini_configured,
         "scheduled_pipeline_enabled": (
-            settings.scheduler_enabled and settings.allow_metered_operations
+            settings.scheduler_owner == "apscheduler"
+            and settings.scheduler_enabled
+            and settings.allow_metered_operations
+            and settings.api_auth_configured
         ),
+        "scheduler_owner": settings.scheduler_owner,
         "metered_operations_enabled": settings.allow_metered_operations,
     }
 

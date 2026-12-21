@@ -21,9 +21,15 @@ class Settings(BaseSettings):
     app_environment: Literal["development", "production"] = "development"
     api_auth_username: SecretStr | None = None
     api_auth_password: SecretStr | None = None
-    source_provider: Literal["groundsocial", "stackexchange"] = "stackexchange"
-    stackexchange_site: str = "health"
+    source_provider: Literal["groundsocial", "stackexchange", "reddit"] = "stackexchange"
+    stackexchange_site: str = "medicalsciences"
+    stackexchange_sites: str = "biology,chemistry,skeptics"
     stackexchange_max_pages: int = Field(default=1, ge=1, le=5)
+    reddit_client_id: str | None = None
+    reddit_client_secret: str | None = None
+    reddit_username: str | None = None
+    reddit_password: str | None = None
+    reddit_user_agent: str = "PilgrimGEO/1.0"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     gemini_embedding_model: str = "gemini-embedding-001"
@@ -36,12 +42,14 @@ class Settings(BaseSettings):
     allow_metered_operations: bool = False
     allow_sov_evaluation: bool = False
     scheduler_enabled: bool = False
+    scheduler_owner: Literal["apscheduler", "render_cron"] = "apscheduler"
     pipeline_schedule_day_of_week: str = Field(
         default="mon",
         pattern=r"^(mon|tue|wed|thu|fri|sat|sun)$",
     )
     pipeline_schedule_hour_utc: int = Field(default=9, ge=0, le=23)
     retry_attempts: int = Field(default=3, ge=1, le=8)
+    retry_jitter_seconds: float = Field(default=0.25, ge=0, le=5)
     request_timeout_seconds: int = Field(default=20, ge=1, le=120)
 
     @model_validator(mode="after")
@@ -128,7 +136,31 @@ class Settings(BaseSettings):
 
     @property
     def source_provider_configured(self) -> bool:
-        return self.source_provider == "stackexchange" or self.groundsocial_configured
+        if self.source_provider == "stackexchange":
+            return True
+        if self.source_provider == "reddit":
+            return self.reddit_configured
+        return False
+
+    @property
+    def reddit_configured(self) -> bool:
+        return bool(
+            self.reddit_client_id
+            and self.reddit_client_secret
+            and self.reddit_username
+            and self.reddit_password
+            and self.reddit_user_agent
+        )
+
+    @property
+    def stackexchange_site_list(self) -> tuple[str, ...]:
+        sites = [self.stackexchange_site]
+        sites.extend(
+            site.strip()
+            for site in self.stackexchange_sites.split(",")
+            if site.strip()
+        )
+        return tuple(dict.fromkeys(sites))
 
     @property
     def storage_mode(self) -> str:

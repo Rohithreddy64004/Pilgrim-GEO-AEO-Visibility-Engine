@@ -11,27 +11,45 @@ citations, and legacy data.
 
 ## Current assignment evidence
 
-- 20 genuine Stack Exchange source records were processed.
-- 3 relevant question groups were selected.
-- 17 source records were excluded by documented scope rules.
-- `output/questions.csv` contains the 3 selected groups and the exact required
-  five-column schema.
-- The top-30 question-group requirement is not satisfied. No synthetic groups
-  were added to make the count look complete.
-- One completed Gemini evaluation exists for 8 fixed buyer questions.
-- The evaluation has no detected mentions of Pilgrim or the five tracked
-  competitors.
-- Citation metadata was unavailable for all 8 answers.
-- Groundsocial is configured locally but remains unused because its quota/spend
-  cap was previously exhausted.
+- 289 genuine Stack Exchange source records are persisted, including 205
+  records appended during authorized collection and 84 previously persisted
+  records. No existing source records were deleted.
+- The records contain 221 distinct discussion URLs. Sixty-eight duplicate
+  rows caused by the `health`/`medicalsciences` site alias are retained for
+  audit history, explicitly excluded from grouping with reasons, and no longer
+  requested by the default source configuration.
+- Current `stackexchange-haircare-v7` processing extracted 33 in-scope source
+  questions, produced 32 distinct groups, and recorded 256 exclusions
+  (including duplicate aliases and out-of-scope records). Reprocessing the
+  configured MongoDB data twice preserved the group IDs; the second pass added
+  no source, mention, group, or exclusion records.
+- `output/questions.csv` contains the 30 highest-ranked groups with the exact
+  required schema. Source IDs, URLs, mention counts, latest dates, and current
+  scope versions were checked against persisted records. Two qualifying groups
+  fall outside the top-30 export.
+- Exactly three source-verified Markdown drafts are present. Their cited
+  Stack Exchange titles and URLs match current groups, and all pass the
+  unsupported-claim safety check.
+- One persisted Gemini visibility run covers 8 fixed buyer questions.
+  Sixteen response evidence records exist across that run and legacy data;
+  eight legacy records have unknown citation status. `output/share_of_voice.csv`
+  contains 12 persisted aggregate rows, including legacy rows. This project
+  did not make a new Gemini request.
+- Citation metadata was unavailable for the recorded run, so citations are
+  not presented as verified. Model-generated recommendations are not
+  independently verified market visibility, and one run is not sufficient for
+  a historical trend comparison.
+- Reddit credentials/access are not configured and no Reddit request was
+  made. Groundsocial remains disabled and unused; its prior quota/spend cap is
+  exhausted.
 
 ## Main features
 
 - Public landing page and read-only dashboard.
 - Audience question grouping, frequency, recency, source links, filters, and
   sorting.
-- Collection summary with 20 processed records, 3 selected groups, and 17
-  exclusions.
+- Collection summary with current source records, selected groups, and
+  exclusion reasons.
 - Original source URLs and exclusion reasons.
 - AI share-of-voice comparison for:
   Pilgrim, Minimalist, Mamaearth, The Derma Co, Plum, and WOW Skin Science.
@@ -40,6 +58,8 @@ citations, and legacy data.
 - Three genuine source-linked Markdown drafts.
 - CSV exports generated from persisted data.
 - Pipeline history and source-quality visibility.
+- Per-provider request status/error/quota summaries and scheduler owner,
+  runtime gates, last run, and last successful run.
 - Public read-only GET access with protected write/admin endpoints.
 
 ## Architecture
@@ -148,23 +168,36 @@ Backend variables are read from the backend environment:
 - `MONGODB_URI`
 - `MONGODB_DATABASE`
 - `CORS_ORIGINS`
-- `SOURCE_PROVIDER`
-- `STACKEXCHANGE_SITE`
+- `SOURCE_PROVIDER` (`stackexchange` or `reddit`)
+- `STACKEXCHANGE_SITE`, `STACKEXCHANGE_SITES`
 - `STACKEXCHANGE_MAX_PAGES`
-- `GROUNDSOCIAL_API_KEY`
+- `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`
+- `REDDIT_USERNAME`, `REDDIT_PASSWORD`, `REDDIT_USER_AGENT`
 - `GEMINI_API_KEY`
 - `GEMINI_MODEL`
 - `GEMINI_EMBEDDING_MODEL`
 - `ALLOW_METERED_OPERATIONS`
 - `ALLOW_SOV_EVALUATION`
 - `SCHEDULER_ENABLED`
+- `SCHEDULER_OWNER` (`apscheduler` or `render_cron`)
 - `PIPELINE_SCHEDULE_DAY_OF_WEEK`
 - `PIPELINE_SCHEDULE_HOUR_UTC`
 - `RETRY_ATTEMPTS`
+- `RETRY_JITTER_SECONDS`
 - `REQUEST_TIMEOUT_SECONDS`
 
 `VITE_API_BASE_URL` is a public frontend build-time value only. Never place
 backend secrets in a `VITE_` variable.
+
+`VITE_PUBLIC_DEMO_MODE` controls the frontend experience:
+
+- Development: `false` (authenticated local workspace; the backend operator
+  credentials are requested in memory).
+- Production: `true` (public read-only dashboard; no operator credentials
+  or sign-in instructions are shown).
+
+The public production build always uses public-demo mode, even if the flag is
+accidentally set to false.
 
 ## Public API overview
 
@@ -190,12 +223,24 @@ Protected administrative routes:
 The public dashboard cannot execute ingestion, Gemini evaluation, pipeline
 operations, or scheduler controls.
 
+In local development, the frontend authenticates to `/auth/check` before
+loading the dashboard. It can display authorized development controls, but
+`ALLOW_METERED_OPERATIONS=false`, `ALLOW_SOV_EVALUATION=false`, and
+`SCHEDULER_ENABLED=false` keep collection, Gemini evaluation, and scheduling
+disabled until explicitly enabled.
+
+The weekly job is UTC-configured by `PIPELINE_SCHEDULE_DAY_OF_WEEK` and
+`PIPELINE_SCHEDULE_HOUR_UTC`. Use exactly one owner: `apscheduler` for an
+in-process worker or `render_cron` for the separate Render Cron service. The
+included Render web service has the scheduler disabled; its Cron service is
+the only configured production owner.
+
 ## Assignment outputs
 
 - `output/questions.csv`
   - Exact header:
     `group_id,question,mentions,latest_date,example_urls`
-  - 3 genuine rows from the current evidence set.
+  - 30 source-verified rows from 32 current distinct groups.
 - `output/share_of_voice.csv`
   - Exact header:
     `run_date,model,brand,answers_mentioning,total_questions`
@@ -203,7 +248,7 @@ operations, or scheduler controls.
 - `output/share_of_voice_evidence.csv`
   - Detailed per-question answer and citation evidence.
 - `output/content/`
-  - Three existing source-linked Markdown drafts.
+  - Exactly three source-verified, safety-checked Markdown drafts.
 
 No synthetic questions, metrics, citations, or successful runs are used to fill
 the current evidence gaps.
@@ -229,24 +274,61 @@ excluded from the offline command.
 
 ## Data methodology and limitations
 
-The current 20 source records came from the official Stack Exchange API. They
-are community questions, not verified Pilgrim customer research or clinical
-evidence.
+All source discussions came from the official Stack Exchange API and are
+community posts, not verified Pilgrim customer research or clinical evidence.
+Persisted records span the Biology, Chemistry, DIY, Fitness, Medical Sciences,
+and Skeptics communities. The recurring connector is now configured for
+Medical Sciences, Biology, Chemistry, and Skeptics. The prior `health`
+API-site alias returned canonical Medical Sciences URLs; these duplicate
+records remain preserved but are excluded from frequency and group
+attribution. The current connector derives stable IDs from the canonical
+question host, and current processing deduplicates exact source URLs before
+scope filtering.
 
-The 17 excluded records were rejected by documented scope rules. Their original
-titles, URLs, dates, provider IDs, sites, reasons, and rule versions remain
-available to the dashboard.
-
-The 3 selected groups are single-source groups. The evidence is too limited to
-support recurring customer-demand claims or the top-30 requirement.
+The current grouping is deterministic lexical similarity, not Gemini semantic
+embeddings. Mention counts use distinct canonical source discussions and
+conservatively collapse exact-title cross-site copies. Latest dates and source
+links come from persisted Stack Exchange records. The group count describes
+public discussion topics, not customer counts or market demand.
 
 The completed Gemini evaluation is model-generated recommendation evidence.
 It is not independently verified market share, sales, popularity, or product
 efficacy. Citation metadata was unavailable, so no official citation was
 verified.
 
-Groundsocial is not currently usable because its prior quota/spend cap was
-exhausted. It is not called by the public dashboard or tests.
+Groundsocial is disabled and never called. The prior quota/spend cap is not
+used as a supported source.
+
+## Docker image
+
+The root `Dockerfile` packages only the FastAPI backend and persisted assignment
+outputs. It installs the backend runtime dependencies from
+`requirements-backend.txt`, runs as a non-root user, binds to Render's `PORT`
+(defaulting to 8000 locally), and exposes `/health` as its container health
+check. The regular `requirements.txt` includes that backend manifest plus the
+existing Streamlit and test dependencies for local development; the backend
+image does not build or copy the React frontend.
+
+Build locally with:
+
+```powershell
+docker build -t pilgrim-geo-api .
+```
+
+Render's web service uses this root Dockerfile. Configure `MONGODB_URI`,
+`API_AUTH_USERNAME`, and `API_AUTH_PASSWORD` as Render environment secrets.
+Set `CORS_ORIGINS` to only the exact HTTPS Firebase Hosting origin after that
+frontend URL is known; the repository intentionally does not invent a
+production domain or allow a wildcard. Keep the Firebase frontend build-time
+`VITE_API_BASE_URL` pointed at the eventual HTTPS Render service URL and never
+put backend secrets in a `VITE_` variable.
+
+The separate Render Cron service remains the sole configured scheduler owner,
+but both scheduler and metered-operation flags are disabled until collection
+is separately authorized. Live SOV evaluation remains disabled. No deployment
+is performed by this repository configuration. The image was built locally
+and smoke-tested in a network-isolated container; this is not a Render
+deployment verification.
 
 ## Deployment architecture
 
@@ -261,8 +343,11 @@ frontend must use an HTTPS `VITE_API_BASE_URL`; localhost is development-only.
 The backend must use production CORS origins, MongoDB TLS, secure secret
 management, HTTPS termination, and protected write/admin endpoints.
 
-The included scheduler configuration is disabled by default. Production
-scheduling requires explicit opt-in and a single controlled execution path.
+The included scheduler configuration is disabled in local development.
+Render's web service is not the scheduler owner; the separate Render Cron
+service is configured as the sole production owner. APScheduler and Render
+Cron cannot both own the weekly job. The Render configuration is not deployed
+or live-verified. Scheduling and collection remain disabled locally.
 
 ## Security notes
 
@@ -273,3 +358,36 @@ scheduling requires explicit opt-in and a single controlled execution path.
 - The public UI has no operator credential fields.
 - No hosted deployment, penetration test, TLS termination, production
   monitoring, or production security certification is claimed.
+
+## Final local demo readiness (verified 2026-12-21)
+
+- Read-only MongoDB checks found 289 persisted Stack Exchange records, 32
+  current groups, 30 exported question groups, and exactly three verified
+  drafts. Both required CSV schemas are exact; the SOV export has 12 rows.
+- All 30 exported groups were checked against persisted group/source records
+  for current scope, discussion URLs, distinct-source mention counts, and
+  latest dates. All three drafts match current groups and source links and
+  pass the content safety validator.
+- A local browser walkthrough rendered all six dashboard sections and showed
+  consistent persisted counts: Overview, Audience Questions, Share of Voice,
+  Content Recommendations, Pipeline, and Sources & Data Quality.
+- Local mode is authenticated; public GET routes are read-only and operator
+  write routes require Basic authentication. Production frontend builds force
+  the public read-only mode. These behaviors passed offline tests; no live
+  production deployment was checked.
+- Local scheduler, metered operations, and SOV evaluation are disabled. The
+  configured production schedule has one owner (Render Cron), weekly Monday
+  at 09:00 UTC. Render is configuration only and has not been deployed.
+- No Groundsocial or Gemini request was made during this audit. Groundsocial's
+  prior quota/spend cap remains exhausted; a historical partial run is retained
+  in the dashboard. The existing Gemini evidence is one 8-question evaluation;
+  citation metadata is unavailable, so it is not verified market visibility
+  and does not support a historical trend.
+- Secret-pattern checks found no real credential in tracked files, scanned
+  history, or the production frontend bundle. The only tracked-file pattern
+  match is a deliberately fake MongoDB URI in a security-redaction test.
+- Offline verification: backend 101 passed (1 live integration test
+  deselected), frontend 6 passed, TypeScript typecheck passed, and the
+  production build passed. `git diff --check` is clean outside the preserved
+  historical `output/share_of_voice_evidence.csv` trailing whitespace at line
+  94.

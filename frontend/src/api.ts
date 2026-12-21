@@ -29,6 +29,24 @@ if (
   );
 }
 let inFlightAppData: Promise<AppData> | null = null;
+let apiAuthorization: string | null = null;
+
+function encodeCredentials(username: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return `Basic ${btoa(binary)}`;
+}
+
+export function setApiCredentials(
+  username: string | null,
+  password?: string,
+): void {
+  apiAuthorization =
+    username === null ? null : encodeCredentials(username, password ?? "");
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -258,11 +276,21 @@ function parseVisibilityQuestionResult(value: unknown): VisibilityQuestionResult
   });
   return {
     question_index: requiredNumber(value, "question_index", "visibility question result"),
+    question_id: optionalString(value.question_id) ?? "",
     question: requiredString(value, "question", "visibility question result"),
     answer_status: answerStatus as VisibilityAnswerStatus,
     citation_status: citationStatus as VisibilityCitationStatus,
     brands_mentioned: stringArray(value.brands_mentioned, "brands mentioned"),
     official_cited_brands: stringArray(value.official_cited_brands, "official cited brands"),
+    citation_domains: stringArray(value.citation_domains, "citation domains"),
+    brand_mention_evidence: isRecord(value.brand_mention_evidence)
+      ? Object.fromEntries(
+          Object.entries(value.brand_mention_evidence).map(([brand, evidence]) => [
+            brand,
+            stringArray(evidence, "brand mention evidence"),
+          ]),
+        )
+      : {},
     grounding_sources: groundingSources,
     answer_urls: stringArray(value.answer_urls, "answer URLs"),
     error_type: optionalString(value.error_type),
@@ -309,6 +337,33 @@ function parsePipelineRun(value: unknown): PipelineRun | null {
   if (!["running", "completed", "partial", "failed"].includes(status)) {
     throw new Error("Invalid pipeline run status.");
   }
+  const stageStatuses = arrayValue(
+    value.stage_statuses ?? [],
+    "pipeline stage statuses",
+  ).map((stage) => {
+    if (!isRecord(stage)) {
+      throw new Error("Invalid pipeline stage status.");
+    }
+    return {
+      stage: requiredString(stage, "stage", "pipeline stage status"),
+      status: requiredString(stage, "status", "pipeline stage status"),
+      timestamp: requiredString(stage, "timestamp", "pipeline stage status"),
+      ...Object.fromEntries(
+        Object.entries(stage).filter(
+          (entry): entry is [string, string | number | boolean | null] =>
+            entry[0] !== "stage"
+            && entry[0] !== "status"
+            && entry[0] !== "timestamp"
+            && (
+              typeof entry[1] === "string"
+              || typeof entry[1] === "number"
+              || typeof entry[1] === "boolean"
+              || entry[1] === null
+            ),
+        ),
+      ),
+    };
+  });
   return {
     run_id: requiredString(value, "run_id", "pipeline run"),
     started_at: requiredString(value, "started_at", "pipeline run"),
@@ -325,6 +380,7 @@ function parsePipelineRun(value: unknown): PipelineRun | null {
     question_groups: requiredNumber(value, "question_groups", "pipeline run"),
     visibility_rows: requiredNumber(value, "visibility_rows", "pipeline run"),
     content_drafts: requiredNumber(value, "content_drafts", "pipeline run"),
+    stage_statuses: stageStatuses,
     warnings: stringArray(value.warnings, "pipeline run warnings"),
     error: optionalString(value.error),
   };
@@ -369,11 +425,34 @@ function parseDashboard(value: unknown): DashboardMetrics {
     throw new Error("Invalid /dashboard response: expected a dashboard object.");
   }
   const provenance = value.source_provenance;
+  const health = isRecord(value.source_health) ? value.source_health : {};
+  const scheduler = isRecord(value.scheduler_health) ? value.scheduler_health : {};
   const platformCounts: Record<string, number> = {};
+  const providerHealth: DashboardMetrics["source_health"]["providers"] = {};
   if (isRecord(provenance.platform_counts)) {
     for (const [platform, count] of Object.entries(provenance.platform_counts)) {
       if (typeof count === "number" && Number.isFinite(count)) {
         platformCounts[platform] = count;
+      }
+      if (isRecord(health.providers)) {
+        for (const [provider, entry] of Object.entries(health.providers)) {
+          if (!isRecord(entry)) continue;
+          providerHealth[provider] = {
+            event_count: typeof entry.event_count === "number" ? entry.event_count : 0,
+            successful_event_count:
+              typeof entry.successful_event_count === "number"
+                ? entry.successful_event_count
+                : 0,
+            failed_event_count:
+              typeof entry.failed_event_count === "number" ? entry.failed_event_count : 0,
+            last_fetched_at: optionalString(entry.last_fetched_at),
+            last_status_code:
+              typeof entry.last_status_code === "number" ? entry.last_status_code : null,
+            last_error_code: optionalString(entry.last_error_code),
+            quota_remaining:
+              typeof entry.quota_remaining === "number" ? entry.quota_remaining : null,
+          };
+        }
       }
     }
   }
@@ -390,6 +469,15 @@ function parseDashboard(value: unknown): DashboardMetrics {
       }
       return parsed;
     }),
+    scheduler_health: {
+      owner: optionalString(scheduler.owner) ?? "unknown",
+      status: optionalString(scheduler.status) ?? "unknown",
+      runtime_enabled: scheduler.runtime_enabled === true,
+      last_run_status: optionalString(scheduler.last_run_status),
+      last_run_at: optionalString(scheduler.last_run_at),
+      last_successful_run_at: optionalString(scheduler.last_successful_run_at),
+      last_successful_run_id: optionalString(scheduler.last_successful_run_id),
+    },
     latest_share_of_voice: arrayValue(
       value.latest_share_of_voice,
       "/dashboard latest_share_of_voice",
@@ -405,6 +493,27 @@ function parseDashboard(value: unknown): DashboardMetrics {
       recent_sources: arrayValue(provenance.recent_sources, "recent sources").map(
         parseRecentSource,
       ),
+    },
+    source_health: {
+      provider:
+        optionalString(health.provider) ?? requiredString(provenance, "provider", "source provenance"),
+      event_count:
+        typeof health.event_count === "number" ? health.event_count : 0,
+      successful_event_count:
+        typeof health.successful_event_count === "number"
+          ? health.successful_event_count
+          : 0,
+      failed_event_count:
+        typeof health.failed_event_count === "number"
+          ? health.failed_event_count
+          : 0,
+      last_fetched_at: optionalString(health.last_fetched_at),
+      last_status_code:
+        typeof health.last_status_code === "number" ? health.last_status_code : null,
+      last_error_code: optionalString(health.last_error_code),
+      quota_remaining:
+        typeof health.quota_remaining === "number" ? health.quota_remaining : null,
+      providers: providerHealth,
     },
     visibility_note: requiredString(value, "visibility_note", "/dashboard"),
   };
@@ -423,6 +532,7 @@ function parseDraft(value: unknown): VerifiedDraft {
 
 async function requestJson(path: string, init?: RequestInit, timeoutMs = 20_000): Promise<unknown> {
   const headers = new Headers(init?.headers);
+  if (apiAuthorization) headers.set("Authorization", apiAuthorization);
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
@@ -447,16 +557,17 @@ async function requestJson(path: string, init?: RequestInit, timeoutMs = 20_000)
   return payload;
 }
 
-export function fetchAppData(): Promise<AppData> {
+export function fetchAppData(publicDemoMode = false): Promise<AppData> {
   if (inFlightAppData) return inFlightAppData;
-  const promise = loadAppData().finally(() => {
+  const promise = loadAppData(publicDemoMode).finally(() => {
     if (inFlightAppData === promise) inFlightAppData = null;
   });
   inFlightAppData = promise;
   return promise;
 }
 
-async function loadAppData(): Promise<AppData> {
+async function loadAppData(publicDemoMode: boolean): Promise<AppData> {
+  if (!publicDemoMode) await requestJson("/auth/check");
   const [healthPayload, dashboardPayload, questionsPayload, visibilityPayload, contentPayload] =
     await Promise.all([
       requestJson("/health"),
@@ -534,7 +645,10 @@ export async function runPipeline(): Promise<PipelineRun> {
 }
 
 export async function downloadCsv(path: string): Promise<void> {
+  const headers = new Headers();
+  if (apiAuthorization) headers.set("Authorization", apiAuthorization);
   const response = await fetch(`${API_BASE_URL}${path}`, {
+    headers,
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) {
@@ -546,6 +660,7 @@ export async function downloadCsv(path: string): Promise<void> {
     } catch {
       if (text.trim()) detail = text;
     }
+
     throw new ApiError(response.status, detail);
   }
   const blobUrl = URL.createObjectURL(await response.blob());
@@ -558,4 +673,8 @@ export async function downloadCsv(path: string): Promise<void> {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000);
+}
+
+export function getApiBaseUrl(): string {
+  return API_BASE_URL;
 }

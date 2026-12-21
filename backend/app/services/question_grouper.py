@@ -1,4 +1,5 @@
 import hashlib
+from html import unescape
 import math
 import re
 from collections import Counter
@@ -18,9 +19,20 @@ _STOP_WORDS = {
 def _tokens(text: str) -> set[str]:
     return {
         token
-        for token in re.findall(r"[a-z0-9]+", text.casefold())
+        for token in re.findall(r"[a-z0-9]+", normalize_question(text))
         if token not in _STOP_WORDS and len(token) > 1
     }
+
+
+def normalize_question(text: str) -> str:
+    """Normalize punctuation, casing, and whitespace without rewriting wording."""
+    normalized = re.sub(
+        r"[^\w]+",
+        " ",
+        unescape(text).casefold(),
+        flags=re.UNICODE,
+    )
+    return re.sub(r"\s+", " ", normalized).strip()
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
@@ -50,6 +62,37 @@ def _latest_day(value: str) -> date:
         return date.min
 
 
+def _distinct_source_count(mentions: list[QuestionMention]) -> int:
+    source_ids = {mention.source_id for mention in mentions}
+    stackexchange_by_title: dict[str, dict[str, set[str]]] = {}
+    for mention in mentions:
+        if mention.source_type != "stackexchange":
+            continue
+        site = mention.site or str(mention.provenance.get("site", ""))
+        title = normalize_question(mention.original_title or mention.question)
+        if not site or not title:
+            continue
+        stackexchange_by_title.setdefault(title, {}).setdefault(site, set()).add(
+            mention.source_id
+        )
+
+    duplicate_source_ids: set[str] = set()
+    for sites in stackexchange_by_title.values():
+        if len(sites) < 2:
+            continue
+        primary_site = max(
+            sites,
+            key=lambda site: (len(sites[site]), site),
+        )
+        duplicate_source_ids.update(
+            source_id
+            for site, site_source_ids in sites.items()
+            if site != primary_site
+            for source_id in site_source_ids
+        )
+    return len(source_ids - duplicate_source_ids)
+
+
 class QuestionGrouper:
     def __init__(self, embedding_threshold: float = 0.78, lexical_threshold: float = 0.38) -> None:
         self.embedding_threshold = embedding_threshold
@@ -73,6 +116,8 @@ class QuestionGrouper:
         self,
         mentions: list[QuestionMention],
         embeddings: list[list[float]] | None = None,
+        *,
+        as_of_date: date | None = None,
     ) -> list[QuestionGroup]:
         if not mentions:
             return []
@@ -106,11 +151,12 @@ class QuestionGrouper:
             else:
                 clusters[best_index].append(original_index)
 
-        today = datetime.now(timezone.utc).date()
+        today = as_of_date or datetime.now(timezone.utc).date()
         groups: list[QuestionGroup] = []
         for cluster in clusters:
             cluster_mentions = [mentions[index] for index in cluster]
             source_ids = {mention.source_id for mention in cluster_mentions}
+            distinct_source_count = _distinct_source_count(cluster_mentions)
             question_sources: dict[str, set[str]] = {}
             for mention in cluster_mentions:
                 question_sources.setdefault(mention.question, set()).add(mention.source_id)
@@ -181,11 +227,11 @@ class QuestionGrouper:
                 QuestionGroup(
                     group_id=f"q-{digest}",
                     question=canonical_question,
-                    mentions=len(source_ids),
+                    mentions=distinct_source_count,
                     latest_date=latest.isoformat() if latest != date.min else "",
                     example_urls=urls,
                     source_ids=sorted(source_ids),
-                    rank_score=len(source_ids) + recency_bonus,
+                    rank_score=distinct_source_count + recency_bonus,
                     question_variations=variations,
                     platform_distribution=dict(sorted(platform_distribution.items())),
                     confidence=(

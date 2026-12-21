@@ -3,7 +3,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-VERIFIED_SOURCE_TYPES = frozenset({"groundsocial", "stackexchange"})
+VERIFIED_SOURCE_TYPES = frozenset({"groundsocial", "stackexchange", "reddit"})
 
 
 class SourceDiscussion(BaseModel):
@@ -51,6 +51,7 @@ class QuestionExclusion(BaseModel):
 class QuestionGroup(BaseModel):
     group_id: str
     question: str
+    scope_rule_version: str | None = None
     mentions: int
     latest_date: str
     example_urls: list[str] = Field(default_factory=list)
@@ -80,6 +81,7 @@ class ShareOfVoiceRow(BaseModel):
 class VisibilityAnswerRecord(BaseModel):
     response_id: str
     run_id: str
+    question_id: str
     question_set_version: str
     question_index: int
     question: str
@@ -95,6 +97,8 @@ class VisibilityAnswerRecord(BaseModel):
     grounding_sources: list[dict[str, str]] = Field(default_factory=list)
     answer_urls: list[str] = Field(default_factory=list)
     official_cited_brands: list[str] = Field(default_factory=list)
+    citation_domains: list[str] = Field(default_factory=list)
+    brand_mention_evidence: dict[str, list[str]] = Field(default_factory=dict)
     citation_status: Literal[
         "official_brand_website_cited",
         "other_url_present",
@@ -136,5 +140,6 @@ class PipelineRun(BaseModel):
     question_groups: int = 0
     visibility_rows: int = 0
     content_drafts: int = 0
+    stage_statuses: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: str | None = None

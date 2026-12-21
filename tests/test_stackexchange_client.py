@@ -57,6 +57,116 @@ def test_search_results_preserve_public_question_provenance_and_deduplicate():
     assert session.get.call_args_list[0].kwargs["params"]["pagesize"] == 50
 
 
+def test_search_result_titles_decode_html_entities_without_changing_wording():
+    config = Settings(_env_file=None, source_provider="stackexchange", stackexchange_site="health")
+    session = Mock()
+    session.get.return_value = FakeResponse(
+        200,
+        {
+            "items": [{
+                "question_id": 45,
+                "title": "What&#39;s in my shampoo?",
+                "link": "https://health.stackexchange.com/questions/45/example",
+                "creation_date": 1797465600,
+            }],
+            "has_more": False,
+        },
+    )
+
+    [source] = StackExchangeClient(config=config, session=session, sleep=Mock()).fetch_topics(
+        ("shampoo",)
+    ).discussions
+
+    assert source.title == "What's in my shampoo?"
+    assert source.original_question == "What's in my shampoo?"
+
+
+def test_multi_site_fetch_preserves_stable_site_specific_ids():
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        stackexchange_site="medicalsciences",
+        stackexchange_sites="medicalsciences,biology",
+    )
+    session = Mock()
+    session.get.side_effect = [
+        FakeResponse(
+            200,
+            {
+                "items": [{
+                    "question_id": 42,
+                    "title": "How to monitor hair loss?",
+                    "link": "https://medicalsciences.stackexchange.com/questions/42/example",
+                    "creation_date": 1797465600,
+                }],
+                "has_more": False,
+            },
+        ),
+        FakeResponse(
+            200,
+            {
+                "items": [{
+                    "question_id": 42,
+                    "title": "How does the hair growth cycle work?",
+                    "link": "https://biology.stackexchange.com/questions/42/example",
+                    "creation_date": 1797465600,
+                }],
+                "has_more": False,
+            },
+        ),
+    ]
+    client = StackExchangeClient(config=config, session=session, sleep=Mock())
+
+    result = client.fetch_topics_for_sites(
+        ("hair care",),
+        sites=config.stackexchange_site_list,
+    )
+
+    assert {source.source_id for source in result.discussions} == {
+        "stackexchange-medicalsciences-42",
+        "stackexchange-biology-42",
+    }
+    assert [
+        call.kwargs["params"]["site"] for call in session.get.call_args_list
+    ] == ["medicalsciences", "biology"]
+
+
+def test_source_id_uses_canonical_question_host_when_api_site_is_an_alias():
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        stackexchange_site="health",
+    )
+    item = {
+        "question_id": 42,
+        "title": "How to monitor hair loss?",
+        "link": "https://medicalsciences.stackexchange.com/questions/42/example",
+        "creation_date": 1797465600,
+    }
+
+    source = StackExchangeClient(config=config, session=Mock(), sleep=Mock())._normalize_item(
+        item,
+        "hair loss",
+        "2026-12-20T00:00:00+00:00",
+    )
+
+    assert source is not None
+    assert source.source_id == "stackexchange-medicalsciences-42"
+    assert source.provenance["site"] == "medicalsciences"
+    assert source.provenance["requested_site"] == "health"
+    assert source.platform == "Stack Exchange (medicalsciences)"
+
+
+def test_default_stackexchange_sites_avoid_the_health_alias():
+    config = Settings(_env_file=None)
+    assert config.stackexchange_site_list == (
+        "medicalsciences",
+        "biology",
+        "chemistry",
+        "skeptics",
+    )
+
+
 def test_search_respects_backoff_before_next_request():
     config = Settings(_env_file=None, source_provider="stackexchange")
     session = Mock()
@@ -89,7 +199,12 @@ def test_rate_limit_stops_remaining_topics_without_retrying():
 
 
 def test_transient_server_error_retries_with_a_bounded_delay():
-    config = Settings(_env_file=None, source_provider="stackexchange", retry_attempts=2)
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        retry_attempts=2,
+        retry_jitter_seconds=0,
+    )
     session = Mock()
     session.get.side_effect = [
         FakeResponse(503, {}),
@@ -104,6 +219,30 @@ def test_transient_server_error_retries_with_a_bounded_delay():
     sleep.assert_called_once_with(1)
     assert len(result.events) == 1
     assert result.events[0]["status_code"] == 200
+
+
+def test_retry_delay_adds_bounded_jitter(monkeypatch):
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        retry_attempts=2,
+        retry_jitter_seconds=0.25,
+    )
+    session = Mock()
+    session.get.side_effect = [
+        FakeResponse(503, {}),
+        FakeResponse(200, {"items": [], "has_more": False}),
+    ]
+    sleep = Mock()
+    monkeypatch.setattr(
+        "backend.app.services.stackexchange_client.random.uniform",
+        lambda lower, upper: 0.25,
+    )
+    client = StackExchangeClient(config=config, session=session, sleep=sleep)
+
+    client.fetch_topics(("hair fall",))
+
+    sleep.assert_called_once_with(1.25)
 
 
 def test_exhausted_quota_stops_remaining_topics_after_preserving_results():
@@ -147,3 +286,13 @@ def test_page_size_cannot_exceed_controlled_limit():
         assert "between 1 and 50" in str(error)
     else:
         raise AssertionError("Page sizes over 50 must be rejected.")
+
+
+def test_stackexchange_site_list_includes_primary_site_and_unique_configured_sites():
+    config = Settings(
+        _env_file=None,
+        stackexchange_site="medicalsciences",
+        stackexchange_sites="medicalsciences,biology,medicalsciences",
+    )
+
+    assert config.stackexchange_site_list == ("medicalsciences", "biology")

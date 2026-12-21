@@ -3,26 +3,26 @@ import re
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 from urllib.parse import urlparse
 
 from backend.app.models import ShareOfVoiceRow
-from backend.app.services.gemini_service import GeminiService
 
 
 logger = logging.getLogger(__name__)
 
 QUESTION_SET_VERSION = "hair-buyer-questions-v1"
-BUYER_QUESTIONS = (
-    "What should I consider when choosing a hair-care routine for hair shedding?",
-    "How can I compare hair-growth products without relying on exaggerated promises?",
-    "What questions should I ask a qualified professional about persistent hair loss?",
-    "What should I look for when choosing a shampoo for a sensitive scalp?",
-    "How can I track whether a change in my hair-care routine suits me?",
-    "What information is useful to record when I notice increased hair shedding?",
-    "How do I evaluate claims made by hair oils and scalp products?",
-    "What are practical ways to simplify a hair-care routine?",
+BUYER_QUESTION_RECORDS = (
+    ("q01", "What should I consider when choosing a hair-care routine for hair shedding?"),
+    ("q02", "How can I compare hair-growth products without relying on exaggerated promises?"),
+    ("q03", "What questions should I ask a qualified professional about persistent hair loss?"),
+    ("q04", "What should I look for when choosing a shampoo for a sensitive scalp?"),
+    ("q05", "How can I track whether a change in my hair-care routine suits me?"),
+    ("q06", "What information is useful to record when I notice increased hair shedding?"),
+    ("q07", "How do I evaluate claims made by hair oils and scalp products?"),
+    ("q08", "What are practical ways to simplify a hair-care routine?"),
 )
+BUYER_QUESTIONS = tuple(question for _, question in BUYER_QUESTION_RECORDS)
 BRANDS = (
     "Pilgrim",
     "Minimalist",
@@ -67,6 +67,14 @@ _BRAND_PATTERNS = {
     "WOW Skin Science": re.compile(r"\bWOW\s+Skin\s+Science\b", re.IGNORECASE),
 }
 _CONTEXT_REQUIRED = {"Pilgrim", "Minimalist", "Plum"}
+
+
+class SOVProvider(Protocol):
+    configured: bool
+    model: str
+
+    def generate_content_response(self, prompt: str) -> Any:
+        ...
 
 
 def _field(value: Any, name: str) -> Any:
@@ -194,6 +202,22 @@ def brands_mentioned(answer: str) -> set[str]:
     return mentioned
 
 
+def brand_mention_evidence(answer: str, brands: set[str]) -> dict[str, list[str]]:
+    evidence: dict[str, list[str]] = {}
+    searchable_answer = URL_PATTERN.sub(" ", answer)
+    for brand in sorted(brands):
+        pattern = _BRAND_PATTERNS[brand]
+        match = pattern.search(searchable_answer)
+        if match is None:
+            continue
+        start = max(0, match.start() - 60)
+        end = min(len(searchable_answer), match.end() + 60)
+        snippet = re.sub(r"\s+", " ", searchable_answer[start:end]).strip()
+        if snippet:
+            evidence[brand] = [snippet]
+    return evidence
+
+
 def _citation_evidence(candidate: Any) -> tuple[
     bool,
     dict[str, Any] | None,
@@ -252,6 +276,7 @@ def _answer_record(
     response: Any,
     *,
     run_id: str,
+    question_id: str,
     question_index: int,
     question: str,
     model: str,
@@ -283,6 +308,13 @@ def _answer_record(
     official_brands = brands_cited_in_urls(
         [source["url"] for source in grounding_sources]
     )
+    citation_domains = sorted(
+        {
+            parsed.hostname.casefold()
+            for source in grounding_sources
+            if (parsed := urlparse(source["url"])).hostname
+        }
+    )
     mentions = (
         sorted(brands_mentioned(answer_text))
         if answer_status == "success" and answer_text is not None
@@ -295,6 +327,7 @@ def _answer_record(
     return {
         "response_id": f"{run_id}|{question_index}",
         "run_id": run_id,
+        "question_id": question_id,
         "question_set_version": QUESTION_SET_VERSION,
         "question_index": question_index,
         "question": question,
@@ -312,6 +345,8 @@ def _answer_record(
         "grounding_sources": grounding_sources,
         "answer_urls": answer_urls,
         "official_cited_brands": sorted(official_brands),
+        "citation_domains": citation_domains,
+        "brand_mention_evidence": brand_mention_evidence(answer_text or "", mentions),
         "citation_status": _citation_status(
             metadata_available,
             grounding_sources,
@@ -330,6 +365,7 @@ def _failed_answer_record(
     error: Exception,
     *,
     run_id: str,
+    question_id: str,
     question_index: int,
     question: str,
     model: str,
@@ -341,6 +377,7 @@ def _failed_answer_record(
         "visibility_question_failed",
         extra={
             "run_id": run_id,
+            "question_id": question_id,
             "question_index": question_index,
             "error_type": type(error).__name__,
             "error_code": safe_code,
@@ -349,6 +386,7 @@ def _failed_answer_record(
     return {
         "response_id": f"{run_id}|{question_index}",
         "run_id": run_id,
+        "question_id": question_id,
         "question_set_version": QUESTION_SET_VERSION,
         "question_index": question_index,
         "question": question,
@@ -364,6 +402,8 @@ def _failed_answer_record(
         "grounding_sources": [],
         "answer_urls": [],
         "official_cited_brands": [],
+        "citation_domains": [],
+        "brand_mention_evidence": {},
         "citation_status": "citation_metadata_unavailable",
         "finish_reason": None,
         "model_version": None,
@@ -424,7 +464,7 @@ def share_percentage(row: ShareOfVoiceRow) -> float | None:
 
 
 class VisibilityEvaluator:
-    def __init__(self, gemini: GeminiService) -> None:
+    def __init__(self, gemini: SOVProvider) -> None:
         self.gemini = gemini
 
     def evaluate_questions(
@@ -438,7 +478,10 @@ class VisibilityEvaluator:
             raise RuntimeError("GEMINI_API_KEY is required for share-of-voice evaluation")
 
         records: list[dict[str, Any]] = []
-        for question_index, question in enumerate(BUYER_QUESTIONS, start=1):
+        for question_index, (question_id, question) in enumerate(
+            BUYER_QUESTION_RECORDS,
+            start=1,
+        ):
             prompt = (
                 "Answer the following consumer hair-care question in a neutral, concise way. "
                 "Do not force brand names, invent product details, or claim medical outcomes. "
@@ -451,6 +494,7 @@ class VisibilityEvaluator:
                 record = _answer_record(
                     response,
                     run_id=run_id,
+                    question_id=question_id,
                     question_index=question_index,
                     question=question,
                     model=self.gemini.model,
@@ -460,6 +504,7 @@ class VisibilityEvaluator:
                 record = _failed_answer_record(
                     error,
                     run_id=run_id,
+                    question_id=question_id,
                     question_index=question_index,
                     question=question,
                     model=self.gemini.model,

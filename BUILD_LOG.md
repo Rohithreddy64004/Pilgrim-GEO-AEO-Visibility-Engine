@@ -199,3 +199,281 @@
 - Aligned `.env.example` with the current Stack Exchange site and backend development port.
 - Security audit: no actual secret pattern was found in the current tree or in any commit in Git history. `.env`, local database files, virtual environments, node modules, build output, caches, and Streamlit secrets remain ignored.
 - The exact public submission repository was verified as existing, public, and empty before push. No deployment was performed.
+
+## Local development public-demo mode fix (2026-12-21)
+
+- Root cause: the frontend had no environment-based public-demo switch. The
+  public read-only UI and hidden pipeline controls were hard-coded, so local
+  development was indistinguishable from the public deployment.
+- Added `VITE_PUBLIC_DEMO_MODE` with development default `false` and production
+  default `true`. Production builds always resolve to public-demo mode.
+- Restored authenticated local-development API access: the frontend requests
+  `/auth/check`, keeps operator credentials only in memory, and sends them
+  only to the configured API URL.
+- Kept public production access credential-free and read-only. Public GET
+  routes remain separate from protected write/admin routes.
+- Restored local pipeline and SOV controls only for authenticated local mode.
+  Backend gates remain the final authority; current local configuration keeps
+  metered operations, SOV evaluation, and scheduler disabled.
+- Added frontend tests for public mode, local authenticated mode, and mode
+  resolution.
+- No provider call, collection, live Gemini evaluation, scheduler start,
+  database write, deployment, or push was performed.
+
+### Local smoke verification
+
+- The local `.env` now sets `VITE_PUBLIC_DEMO_MODE=false`; the file remains
+  ignored and its values were not printed.
+- Vite resolves the local development mode to `false`, and the configured API
+  URL classifies as localhost.
+- Started the backend on `127.0.0.1:8001` and Vite on `127.0.0.1:5173`.
+- `/health` returned HTTP 200, authenticated `/auth/check` returned HTTP 200,
+  local CORS OPTIONS returned HTTP 200, and the frontend root returned HTTP 200.
+- Both local processes were stopped after verification.
+
+## Project 05 completion pass (2026-12-21)
+
+- Added multi-site official Stack Exchange collection across `health`,
+  `medicalsciences`, and `biology`, plus broader hair-care topic coverage.
+- Ran one authorized official Stack Exchange collection with no Gemini or
+  Groundsocial call. The collection appended 56 sources in the first pass and
+  8 additional sources in the second pass; persisted source records now total
+  84.
+- Ran isolated offline question extraction/grouping twice. The first pass
+  created 49 mentions, 30 groups, and 35 exclusions; the second pass added zero
+  duplicate mentions or exclusions. `output/questions.csv` now has the exact
+  required header and 30 genuine rows.
+- Expanded scope rules to accept relevant hair-care, scalp-care, dandruff,
+  hair-growth, hair-loss, shampoo, and routine questions while retaining
+  explicit exclusions for unrelated or medical-procedure topics.
+- Added deterministic normalization, stable group IDs, reproducible ranking
+  with an injectable `as_of_date`, and tests.
+- Added official Reddit OAuth client support with safe unconfigured behavior,
+  bounded retries, pagination, stable IDs, provenance, and offline mocks.
+  Reddit credentials were not supplied, so no Reddit request was made.
+- Disabled Groundsocial selection and pipeline use. Historical Groundsocial
+  run records remain preserved, but no Groundsocial request is supported.
+- Added a process-local/local-JSON and Mongo-compatible pipeline lock,
+  cancellation, stage checkpoints, and graceful scheduler shutdown.
+- Added source-health summary fields to the dashboard and API.
+- Added question IDs, citation domains, and brand-mention evidence to SOV
+  records and evidence exports. Existing historical SOV rows remain unchanged.
+- Updated the three existing source-grounded Markdown drafts with search intent,
+  target audience, suggested title, and meta description.
+- Current evidence: 84 Stack Exchange source records, 49 question mentions,
+  30 question groups, 35 exclusions, 16 SOV evidence records, 12 aggregate SOV
+  rows, and 3 source-linked Markdown drafts.
+- Groundsocial remains unused. No live Gemini evaluation, collection retry
+  beyond the bounded connector behavior, deployment, push, or destructive
+  database change was performed.
+
+### Final offline verification (2026-12-21)
+
+- Complete backend offline suite: **89 passed, 1 deselected**.
+- Frontend tests: **6 passed**.
+- Frontend TypeScript typecheck: passed.
+- Frontend production build: passed, **194 modules transformed**.
+- `git diff --check`: passed.
+- Persisted/output verification:
+  - 84 Stack Exchange source records.
+  - 49 question mentions.
+  - 30 question groups.
+  - 35 exclusions.
+  - `output/questions.csv`: exact header, 30 rows.
+  - `output/share_of_voice.csv`: exact header, 12 rows.
+  - `output/share_of_voice_evidence.csv`: exact detailed header, 16 rows.
+  - Exactly 3 Markdown drafts, each with a real source URL and editorial-review label.
+- Git history and current tracked-file secret scan: no known secret pattern.
+- `.env`, local database, virtual environments, node modules, build output,
+  caches, and Streamlit secrets remain ignored and untracked.
+- No live Gemini call, live Reddit call, Groundsocial call, deployment, push,
+  scheduler start, or destructive database change was performed.
+
+## Question relevance and duplicate-frequency audit follow-up
+
+- Reviewed the existing 30-row question export and found likely out-of-scope
+  genetics/pigmentation, ear-hair, medical treatment-efficacy, unrelated
+  skincare, and vague-title entries. Exact-title copies across Stack Exchange
+  sites could also inflate group mention counts.
+- Tightened scope rules and advanced their version to
+  `stackexchange-haircare-v2`. Group frequency now conservatively counts exact
+  normalized Stack Exchange titles once across sites, while preserving all
+  source IDs and URLs. The question-processing export now writes only the
+  current calculated groups rather than re-exporting stale persisted groups.
+- Added offline coverage for the scope exclusions, cross-site duplicates,
+  preservation of stale persisted records, and exclusion of stale groups from
+  the regenerated CSV.
+- The configured datastore is MongoDB Atlas. To avoid accessing or modifying
+  production data, these revised rules have not been run against the persisted
+  source set. The checked-in `output/questions.csv` still reflects the prior
+  30-candidate pass and is not certified as 30 valid groups; README documents
+  this gap. No external API or database call was made.
+- Offline backend suite: **92 passed, 1 integration test deselected**. Frontend:
+  **6 tests passed**, TypeScript typecheck passed, production build passed
+  (194 modules transformed) using a placeholder HTTPS Render URL for the
+  build-time API base.
+- Output schema checks still pass: questions CSV has 30 existing data rows
+  with the required header; SOV CSV has 12 rows and the required header; three
+  Markdown drafts remain source-linked and editorial-review labeled. These
+  output rows were inspected only and not rewritten.
+
+## Final source, scheduler, and output verification (2026-12-21)
+
+- Used only previously persisted official Stack Exchange records for this
+  follow-up. No provider API, Gemini, Reddit, Groundsocial, scheduler,
+  deployment, or GitHub push was invoked.
+- Audited the 289 persisted Stack Exchange records and found 221 distinct
+  canonical discussion URLs. Sixty-eight duplicate rows came from the
+  `health`/`medicalsciences` alias. All records remain stored; duplicate URLs
+  now receive explicit exclusion reasons and only their canonical records
+  participate in grouping. The connector derives stable source IDs from the
+  canonical Stack Exchange host, and default site configuration no longer
+  includes the alias.
+- Persisted provenance-site counts are Biology 65, Chemistry 25, DIY 4,
+  Fitness 2, `health` alias 68, Medical Sciences 68, and Skeptics 57. These
+  sum to 289 rows; the alias rows resolve to canonical Medical Sciences URLs.
+- Reprocessed the configured MongoDB data twice with
+  `stackexchange-haircare-v7`: 33 in-scope source questions, 32 distinct
+  groups, 188 out-of-scope records, and 68 duplicate aliases (256 exclusions
+  total). The CSV contains the top 30. Both passes retained the same group IDs;
+  the second pass added zero source records, mentions, groups, or exclusions.
+  No persisted source records were deleted.
+- Verified every exported row against current group/source records: group IDs,
+  distinct source URLs, mentions, and latest dates match. No duplicate URLs
+  remain inside current groups. The API returns 32 current groups and excludes
+  stale v6 groups.
+- Replaced the prior daily-washing draft, whose source was no longer in scope,
+  with an onion-juice evidence-check draft for the top-ranked group, then
+  replaced the older monitoring draft with a shampoo-question draft for the
+  second-ranked group. The hair-growth-cycle draft covers rank three. All three
+  Markdown drafts now pass current-group/source-link verification and the
+  content safety validator.
+- Normalized local `.env` settings without printing credentials:
+  `SCHEDULER_ENABLED=false`, `SCHEDULER_OWNER=apscheduler`,
+  `STACKEXCHANGE_SITE=medicalsciences`, and
+  `STACKEXCHANGE_SITES=biology,chemistry,skeptics`. Metered operations and
+  SOV evaluation remain disabled.
+- Added canonical-host deduplication and duplicate-exclusion provenance,
+  dashboard source-provider status/quota/error summaries, scheduler owner and
+  last-successful-run health, and UI display for excluded URL aliases.
+- Scheduler ownership is exclusive: the Render web process does not own the
+  job, Render Cron is the configured production owner, and APScheduler callback
+  execution is owner-gated. The weekly UTC scheduler remains disabled locally;
+  tests invoke callbacks with mocks and do not start a live schedule.
+- Persisted SOV evidence remains one visibility run over 8 fixed questions,
+  plus 8 legacy/unassociated response records; the 12 aggregate CSV rows also
+  include legacy rows. Citation metadata was unavailable for the recorded run.
+  No live evaluation was performed.
+- Disabled the legacy controlled Groundsocial recovery entry point so it fails
+  before any provider request; added a regression test that verifies the client
+  is never called.
+
+### Final acceptance checks
+
+- Backend offline tests: **101 passed, 1 integration test deselected**. The
+  deselected test is the live Groundsocial integration test; it was not run.
+- Frontend tests: **6 passed**. TypeScript typecheck passed. Production build
+  passed with 194 modules transformed and a placeholder HTTPS Render API URL.
+- Read-only API smoke checks returned HTTP 200 for `/dashboard`, `/questions`,
+  `/content`, `/share-of-voice`, and both required CSV exports. The dashboard
+  reported 289 source records, 32 current groups, 3 verified drafts, and a
+  disabled local scheduler.
+- Required CSV headers and row counts were checked: 30 question rows and 12
+  persisted SOV aggregate rows. Source URL attribution, deduplicated mention
+  counts, latest dates, and all three draft links were checked against MongoDB;
+  all three drafts pass the content safety validator.
+- Changed source, documentation, frontend, configuration, tests, and requested
+  outputs pass targeted `git diff --check`. The whole-worktree check still
+  reports a trailing whitespace on line 94 of the pre-existing
+  `output/share_of_voice_evidence.csv`; that captured answer evidence was not
+  edited to remove whitespace.
+- Ignored-file checks confirm `.env`, local JSON storage, `.venv`,
+  `frontend/node_modules`, and `frontend/dist` are ignored, and `.env` is not
+  tracked. The only high-confidence secret-pattern scan match is the
+  intentionally fake MongoDB credential string in the security-redaction
+  test fixture; no real credential was found in the worktree or scanned Git
+  history.
+- No live Stack Exchange, Reddit, Gemini, or Groundsocial request was made in
+  this follow-up. No scheduler was started, and no deployment or push occurred.
+
+### Final local demo readiness audit — 2026-12-21
+
+- Read-only persistence/output verification: 289 verified source records, 32
+  current question groups, and 30 CSV rows. Every row matched a current group
+  and source evidence for URL attribution, deduplicated mention count, and
+  latest publication date. Required question and SOV CSV headers matched
+  exactly; the SOV CSV contains 12 aggregate rows. The evidence CSV retains
+  its 22-column schema and 16 evidence rows.
+- Exactly three Markdown drafts were present. All three passed current group,
+  source URL/title, and safety validation; four source references were matched
+  to persisted provider records.
+- A browser smoke walkthrough rendered each of the six sections against the
+  local FastAPI API and persisted MongoDB data. Overview, question coverage,
+  six-brand SOV, three drafts, historical pipeline status, and Stack Exchange
+  provenance were visible. No write route or external provider was invoked.
+- Local settings read without printing values: MongoDB storage; Stack Exchange
+  source; operator auth configured; `ALLOW_METERED_OPERATIONS=false`,
+  `ALLOW_SOV_EVALUATION=false`, `SCHEDULER_ENABLED=false`, owner
+  `apscheduler`, weekly setting Monday 09:00 UTC. Render configuration assigns
+  the sole production schedule to its separate `render_cron` owner at Monday
+  09:00 UTC; it remains undeployed.
+- API security and frontend mode checks passed: public GET endpoints work
+  without credentials; ingestion, pipeline, and SOV writes require operator
+  authentication; frontend tests cover local authenticated mode and
+  production read-only mode. Production behavior is verified from code/tests,
+  not from a live deployment.
+- Groundsocial and Gemini configuration-presence indicators were observed
+  without revealing values. Groundsocial remains unusable due to its exhausted
+  quota/spend cap; the active provider is Stack Exchange, the pipeline refuses
+  Groundsocial selection, and controlled recovery fails before any request.
+  SOV and metered gates are off locally. No Groundsocial or Gemini request was
+  made, no pipeline was run, and no scheduler was started.
+- Secret scan: `.env` is ignored and untracked; 4 reachable Git commits were
+  scanned without finding a secret pattern; the production bundle had zero
+  high-confidence secret-pattern findings. One working-tree pattern match is
+  the deliberately fake MongoDB URI in `tests/test_security.py`.
+- Tests/build: `pytest -q -m "not integration"` — 101 passed, 1 deselected;
+  frontend tests — 6 passed; TypeScript typecheck passed; production build
+  passed with 194 modules transformed. The browser audit rendered all six
+  sections from persisted data.
+- The historical SOV evidence file was not edited in this audit; its SHA-256
+  at verification was
+  `8A9C099C2C359A17CB7675561640563C307CBB90A8364DA73AD3D1571C557883`.
+  Full `git diff --check` reports only its existing trailing whitespace at
+  line 94, preserved as requested; the remaining diff passes.
+- Remaining limitations: only 32 current question groups exist (30 exported);
+  SOV evidence is one 8-question Gemini run with unavailable citation
+  metadata; there is no verified SOV trend, no Reddit collection, Groundsocial
+  is unavailable, and no production deployment or production security review
+  has been performed. The local demonstration script is intentionally not part
+  of the public release.
+
+### Docker and Render release candidate — 2026-12-21
+
+- Added a root Dockerfile using `python:3.11-slim-bookworm`, a dedicated
+  backend-only runtime requirements manifest, a non-root `app` user, a dynamic
+  `PORT` command, and a `/health` container health check. `requirements.txt`
+  now includes that backend manifest plus the existing Streamlit and test
+  dependencies for local development.
+- Added `.dockerignore` rules for Git metadata, virtual environments, caches,
+  environment/credential files, local databases, logs, test files, frontend
+  dependencies/build output, recordings, and the local-only `DEMO_SCRIPT.md`.
+  The Docker build context retained the required `output/` files and three
+  drafts.
+- Docker build passed. A temporary container ran with `--network none`, no
+  MongoDB URI, and safe test settings. Its `/health` endpoint returned HTTP
+  200; container health became `healthy`; it ran as `app`; `/app/.env` and
+  frontend files were absent; required output CSV and all three drafts were
+  present. The named test container was stopped and removed.
+- Updated the Render web service to use the root Dockerfile and kept
+  `/health`, `autoDeploy: false`, environment-supplied MongoDB Atlas and API
+  authentication, and a strict explicit-origin CORS setting. The exact
+  Firebase Hosting origin remains to be set in Render; no domain was invented.
+- Kept Render Cron as the sole configured scheduler owner, but disabled both
+  its scheduler and metered operations; SOV evaluation remains disabled for
+  web and Cron. No Groundsocial setting was added. Neither service was
+  deployed.
+- Offline backend suite: 101 passed, 1 live integration test deselected.
+  Frontend tests: 6 passed. TypeScript check passed. Production build passed
+  with 194 modules transformed. Required CSV headers/row counts remained
+  valid.

@@ -84,11 +84,14 @@ export interface VisibilityGroundingSource {
 
 export interface VisibilityQuestionResult {
   question_index: number;
+  question_id: string;
   question: string;
   answer_status: VisibilityAnswerStatus;
   citation_status: VisibilityCitationStatus;
   brands_mentioned: string[];
   official_cited_brands: string[];
+  citation_domains: string[];
+  brand_mention_evidence: Record<string, string[]>;
   grounding_sources: VisibilityGroundingSource[];
   answer_urls: string[];
   error_type: string | null;
@@ -131,8 +134,16 @@ export interface PipelineRun {
   question_groups: number;
   visibility_rows: number;
   content_drafts: number;
+  stage_statuses: PipelineStageStatus[];
   warnings: string[];
   error: string | null;
+}
+
+export interface PipelineStageStatus {
+  stage: string;
+  status: string;
+  timestamp: string;
+  [key: string]: string | number | boolean | null;
 }
 
 export interface RecentSource {
@@ -159,6 +170,16 @@ export interface IngestionEvent {
   error_message?: string | null;
 }
 
+export interface SourceProviderHealth {
+  event_count: number;
+  successful_event_count: number;
+  failed_event_count: number;
+  last_fetched_at: string | null;
+  last_status_code: number | null;
+  last_error_code: string | null;
+  quota_remaining: number | null;
+}
+
 export interface DashboardMetrics {
   source_count: number;
   question_group_count: number;
@@ -167,6 +188,15 @@ export interface DashboardMetrics {
   latest_run: PipelineRun | null;
   pipeline_runs: PipelineRun[];
   latest_share_of_voice: ShareOfVoiceRow[];
+  scheduler_health: {
+    owner: string;
+    status: string;
+    runtime_enabled: boolean;
+    last_run_status: string | null;
+    last_run_at: string | null;
+    last_successful_run_at: string | null;
+    last_successful_run_id: string | null;
+  };
   data_mode: string | null;
   source_provenance: {
     provider: string;
@@ -174,6 +204,17 @@ export interface DashboardMetrics {
     platform_counts: Record<string, number>;
     recent_queries: IngestionEvent[];
     recent_sources: RecentSource[];
+  };
+  source_health: {
+    provider: string;
+    event_count: number;
+    successful_event_count: number;
+    failed_event_count: number;
+    last_fetched_at: string | null;
+    last_status_code: number | null;
+    last_error_code: string | null;
+    quota_remaining: number | null;
+    providers: Record<string, SourceProviderHealth>;
   };
   visibility_note: string;
 }

@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from backend.app.database import DataStore
 from backend.app.models import (
@@ -38,11 +39,8 @@ def process_persisted_stackexchange_questions(
 
     accepted: list[SourceDiscussion] = []
     exclusions: list[QuestionExclusion] = []
-    for source in sources:
-        reason = exclusion_reason(source)
-        if reason is None:
-            accepted.append(source)
-            continue
+
+    def record_exclusion(source: SourceDiscussion, reason: str) -> None:
         site = source.provenance.get("site")
         exclusions.append(
             QuestionExclusion(
@@ -57,6 +55,37 @@ def process_persisted_stackexchange_questions(
                 rule_version=SCOPE_RULE_VERSION,
             )
         )
+
+    sources_by_url: dict[str, list[SourceDiscussion]] = {}
+    sources_without_url: list[SourceDiscussion] = []
+    for source in sources:
+        if source.source_url:
+            sources_by_url.setdefault(source.source_url, []).append(source)
+        else:
+            sources_without_url.append(source)
+
+    unique_sources = list(sources_without_url)
+    for source_url, duplicates in sources_by_url.items():
+        host_site = (urlparse(source_url).hostname or "").split(".", maxsplit=1)[0]
+        duplicates.sort(
+            key=lambda source: (
+                source.provenance.get("site") != host_site,
+                source.source_id,
+            )
+        )
+        unique_sources.append(duplicates[0])
+        for duplicate in duplicates[1:]:
+            record_exclusion(
+                duplicate,
+                "Duplicate source URL; retained the canonical record and excluded this alias from grouping.",
+            )
+
+    for source in unique_sources:
+        reason = exclusion_reason(source)
+        if reason is None:
+            accepted.append(source)
+            continue
+        record_exclusion(source, reason)
 
     mentions = QuestionExtractor().extract_source_titles(accepted)
     mentions_persisted = store.upsert_many(
@@ -74,26 +103,21 @@ def process_persisted_stackexchange_questions(
         source.extracted = True
         store.upsert("sources", "source_id", source.model_dump(mode="json"))
 
-    accepted_source_ids = {source.source_id for source in accepted}
     persisted_mentions = [
-        QuestionMention.model_validate(document)
-        for document in store.get_all("question_mentions")
-        if document.get("source_id") in accepted_source_ids
-        and document.get("source_type") == "stackexchange"
+        QuestionMention.model_validate(mention.model_dump(mode="json"))
+        for mention in mentions
     ]
-    groups = QuestionGrouper(lexical_threshold=0.5).group(persisted_mentions)
+    groups = [
+        group.model_copy(update={"scope_rule_version": SCOPE_RULE_VERSION})
+        for group in QuestionGrouper(lexical_threshold=0.5).group(persisted_mentions)
+    ]
     store.upsert_many(
         "question_groups",
         "group_id",
         [group.model_dump(mode="json") for group in groups],
     )
 
-    if groups:
-        persisted_groups = [
-            QuestionGroup.model_validate(document)
-            for document in store.get_all("question_groups")
-        ]
-        write_questions_csv(persisted_groups, output_dir)
+    write_questions_csv(groups, output_dir)
 
     return {
         "source_records_processed": len(sources),

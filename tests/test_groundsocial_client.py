@@ -280,112 +280,21 @@ def test_groundsocial_live_integration_when_credentials_are_configured():
     )
 
 
-def test_controlled_recovery_persists_raw_response_before_processing(tmp_path):
-    import json
-
+def test_controlled_recovery_is_disabled_without_provider_request(tmp_path):
     from backend.app.database import DataStore
     from backend.app.services import recovery
-    from backend.app.services.groundsocial_client import GroundsocialRawResponse
 
     config = Settings(
         _env_file=None,
-        groundsocial_api_key="test-key",
-        gemini_api_key=None,
         data_dir=tmp_path / "data",
         output_dir=tmp_path / "output",
     )
+    store = DataStore(config)
+    client = Mock()
 
-    class AtlasReadyTestStore(DataStore):
-        def ping(self):
-            return None
+    with pytest.raises(RuntimeError, match="Groundsocial recovery is disabled"):
+        recovery.run_controlled_recovery(config, store, client)
 
-    payload = {
-        "request_id": "request-test",
-        "credits_used": 17,
-        "credits_remaining": 83,
-        "questions": [
-            {
-                "question": "What should I know before trying rosemary oil?",
-                "sources": [
-                    {
-                        "id": "provider-1",
-                        "platform": "reddit",
-                        "url": "https://source.example/one",
-                        "published_at": "2026-12-10T00:00:00Z",
-                    }
-                ],
-            },
-            {
-                "question": "How can I choose a gentle hair care routine?",
-                "sources": [
-                    {
-                        "id": "provider-2",
-                        "platform": "forum",
-                        "url": "https://source.example/two",
-                        "published_at": "2026-12-11T00:00:00Z",
-                    }
-                ],
-            },
-            {
-                "question": "What should I ask about ongoing hair fall?",
-                "sources": [
-                    {
-                        "id": "provider-3",
-                        "platform": "reddit",
-                        "url": "https://source.example/three",
-                        "published_at": "2026-12-12T00:00:00Z",
-                    }
-                ],
-            },
-        ],
-    }
-    response_body = json.dumps(payload)
-
-    class OneShotClient:
-        endpoint = GROUNDSOCIAL_ENDPOINT
-
-        def __init__(self):
-            self.calls = 0
-
-        def fetch_topic_raw_once(self, topic):
-            self.calls += 1
-            assert topic == "hair fall and hair growth"
-            return GroundsocialRawResponse(
-                topic=topic,
-                endpoint=self.endpoint,
-                requested_at="2026-12-20T00:00:00+00:00",
-                received_at="2026-12-20T00:00:01+00:00",
-                status_code=200,
-                body=response_body,
-                response_headers={"x-request-id": "request-test"},
-            )
-
-    store = AtlasReadyTestStore(config)
-    client = OneShotClient()
-    original_normalizer = recovery.normalize_audience_questions
-
-    def assert_raw_persisted_before_normalizing(*args, **kwargs):
-        saved = store.get_all("groundsocial_raw_responses")
-        assert saved and saved[0]["raw_response_text"] == response_body
-        return original_normalizer(*args, **kwargs)
-
-    recovery.normalize_audience_questions = assert_raw_persisted_before_normalizing
-    try:
-        result = recovery.run_controlled_recovery(config, store, client)
-    finally:
-        recovery.normalize_audience_questions = original_normalizer
-
-    assert client.calls == 1
-    assert result["api_status"] == 200
-    assert result["credits_used"] == 17
-    assert result["records_persisted"] == 3
-    assert result["question_groups"] == 3
-    assert result["drafts_generated"] == 3
-    sources = store.get_all("sources")
-    assert {source["provider_id"] for source in sources} == {
-        "provider-1",
-        "provider-2",
-        "provider-3",
-    }
-    assert all(source["provenance"]["request_id"] == "request-test" for source in sources)
-    assert len(list((tmp_path / "output" / "content").glob("*.md"))) == 3
+    client.fetch_topic_raw_once.assert_not_called()
+    assert store.get_all("sources") == []
+    assert store.get_all("ingestion_events") == []

@@ -1,0 +1,8 @@
+apscheduler>=3.10,<4
+fastapi>=0.115
+google-genai>=1.30
+pydantic-settings>=2.6
+pymongo>=4.10
+python-dotenv>=1.0
+requests>=2.32
+uvicorn[standard]>=0.32

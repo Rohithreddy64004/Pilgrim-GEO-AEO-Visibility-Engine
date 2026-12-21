@@ -179,6 +179,11 @@ def test_grounding_metadata_and_official_domains_are_preserved():
     assert record["grounding_metadata_available"] is True
     assert record["grounding_metadata"] == metadata
     assert record["official_cited_brands"] == ["Pilgrim"]
+    assert record["question_id"] == "q01"
+    assert record["citation_domains"] == ["pilgrim.in"]
+    assert record["brand_mention_evidence"]["Pilgrim"][0].startswith(
+        "Pilgrim is a hair-care brand."
+    )
     assert record["citation_status"] == "official_brand_website_cited"
     assert record["grounding_sources"] == [
         {

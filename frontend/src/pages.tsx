@@ -738,11 +738,26 @@ export function VisibilityPage({
   rows,
   note,
   runs,
+  publicDemoMode,
+  latestRun,
+  runEnabled,
+  maxRequestAttempts,
+  isRunning,
+  runError,
+  onRun,
 }: {
   rows: ShareOfVoiceRow[];
   note: string;
   runs: VisibilityRun[];
+  publicDemoMode: boolean;
+  latestRun: VisibilityRun | null;
+  runEnabled: boolean;
+  maxRequestAttempts: number;
+  isRunning: boolean;
+  runError: string | null;
+  onRun: () => void;
 }) {
+  const [showRunConfirmation, setShowRunConfirmation] = useState(false);
   const evaluations = useMemo(() => {
     const unique = new Map<string, ShareOfVoiceRow>();
     for (const row of rows) unique.set(evaluationKey(row), row);
@@ -766,7 +781,7 @@ export function VisibilityPage({
       left.model.localeCompare(right.model) ||
       left.brand.localeCompare(right.brand),
   );
-  const latestAttempt = runs[0] || null;
+  const latestAttempt = latestRun || runs[0] || null;
 
   return (
     <div className="page-stack">
@@ -778,13 +793,37 @@ export function VisibilityPage({
         <div className="panel-heading panel-heading-wrap">
           <div>
             <span className="eyebrow">Isolated measurement</span>
-            <h2>Latest fixed buyer-question evidence</h2>
+            <h2>
+              {publicDemoMode
+                ? "Latest fixed buyer-question evidence"
+                : "Run the fixed buyer-question set"}
+            </h2>
             <p className="panel-description">
-              This public demo is read-only. It displays the completed persisted evaluation
-              and does not call Gemini or update records.
+              {publicDemoMode
+                ? "This public demo is read-only. It displays the completed persisted evaluation and does not call Gemini or update records."
+                : "This action calls Gemini only. It does not ingest sources, update question groups, or generate drafts."}
             </p>
           </div>
+          {!publicDemoMode && (
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={!runEnabled || isRunning}
+              onClick={() => setShowRunConfirmation(true)}
+            >
+              {isRunning ? "Measuring…" : "Run SOV measurement"}
+            </button>
+          )}
         </div>
+        {!publicDemoMode && !runEnabled && (
+          <p className="panel-footnote">
+            Measurement is disabled. It requires `ALLOW_METERED_OPERATIONS=true`,
+            `ALLOW_SOV_EVALUATION=true`, and a configured Gemini API key.
+          </p>
+        )}
+        {!publicDemoMode && runError && (
+          <p className="inline-error" role="alert">{runError}</p>
+        )}
         {latestAttempt ? (
           <div className="run-summary">
             <div className="run-summary-main">
@@ -830,11 +869,30 @@ export function VisibilityPage({
               <tbody>
                 {latestAttempt.question_results.map((result) => (
                   <tr key={`${latestAttempt.run_id}-${result.question_index}`}>
-                    <td>{result.question}</td>
+                    <td>
+                      <span className="data-tag">{result.question_id}</span>
+                      <strong>{result.question}</strong>
+                    </td>
                     <td><StatusPill status={result.answer_status} /></td>
-                    <td>{result.brands_mentioned.length ? result.brands_mentioned.join(", ") : "—"}</td>
+                    <td>
+                      {result.brands_mentioned.length
+                        ? result.brands_mentioned.join(", ")
+                        : "—"}
+                      {result.brands_mentioned.map((brand) =>
+                        result.brand_mention_evidence[brand]?.map((snippet) => (
+                          <small className="muted block" key={`${brand}-${snippet}`}>
+                            {brand}: {snippet}
+                          </small>
+                        )),
+                      )}
+                    </td>
                     <td>
                       {result.citation_status}
+                      {result.citation_domains.length > 0 && (
+                        <small className="muted block">
+                          Domains: {result.citation_domains.join(", ")}
+                        </small>
+                      )}
                       {result.grounding_sources.map((source) => (
                         <div key={source.url}>
                           <a href={source.url} target="_blank" rel="noreferrer">
@@ -950,6 +1008,50 @@ export function VisibilityPage({
         )}
         <p className="panel-footnote">{note}</p>
       </section>
+      {!publicDemoMode && showRunConfirmation && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowRunConfirmation(false);
+          }}
+        >
+          <section
+            className="confirmation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="visibility-run-confirm-title"
+          >
+            <span className="modal-mark" aria-hidden="true">!</span>
+            <span className="eyebrow">Gemini API usage</span>
+            <h2 id="visibility-run-confirm-title">Run one SOV measurement?</h2>
+            <p>
+              This sends the fixed {latestAttempt?.expected_questions || 8}-question set
+              to the configured model. Up to {maxRequestAttempts} request attempts may
+              be made. The run is stored as a separate historical record.
+            </p>
+            <div className="modal-actions">
+              <button
+                className="button button-quiet"
+                type="button"
+                autoFocus
+                onClick={() => setShowRunConfirmation(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={() => {
+                  setShowRunConfirmation(false);
+                  onRun();
+                }}
+              >
+                Confirm measurement
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -998,25 +1100,73 @@ export function ContentPage({ drafts }: { drafts: AppData["drafts"] }) {
 
 export function PipelinePage({
   data,
+  publicDemoMode,
+  latestRun,
+  isRunning,
+  runError,
+  onRequestRun,
 }: {
   data: AppData;
+  publicDemoMode: boolean;
+  latestRun: PipelineRun | null;
+  isRunning: boolean;
+  runError: string | null;
+  onRequestRun: () => void;
 }) {
-  const run = data.dashboard.latest_run;
+  const run = latestRun || data.dashboard.latest_run;
+  const scheduler = data.dashboard.scheduler_health;
   return (
     <div className="page-stack">
       <div className="notice-banner notice-amber">
         <span className="notice-mark" aria-hidden="true">!</span>
-        <p><strong>Public read-only demo.</strong> Collection, pipeline execution, and administrative controls are disabled. This page displays persisted history only.</p>
+        <p>
+          <strong>
+            {publicDemoMode ? "Public read-only demo." : "Local development workspace."}
+          </strong>{" "}
+          {publicDemoMode
+            ? "Collection, pipeline execution, and administrative controls are disabled. This page displays persisted history only."
+            : "Authorized pipeline controls are available, but metered operations remain gated by backend configuration."}
+        </p>
       </div>
       <section className="pipeline-layout">
         <article className="panel pipeline-action">
-          <span className="eyebrow">Public demo</span>
-          <h2>Read-only pipeline history</h2>
+          <span className="eyebrow">
+            {publicDemoMode ? "Public demo" : "Local development"}
+          </span>
+          <h2>
+            {publicDemoMode ? "Read-only pipeline history" : "Run the supported pipeline"}
+          </h2>
           <p>
-            Collection, pipeline execution, and administrative controls are disabled in this
-            public experience. Persisted history and source evidence remain visible.
+            {publicDemoMode
+              ? "Collection, pipeline execution, and administrative controls are disabled in this public experience. Persisted history and source evidence remain visible."
+              : "Run the configured ingestion and processing workflow only when metered operations are explicitly enabled."}
           </p>
-          <span className="status-pill status-warning">Read-only public demo</span>
+          {publicDemoMode ? (
+            <span className="status-pill status-warning">Read-only public demo</span>
+          ) : (
+            <>
+              <button
+                className="button button-primary"
+                type="button"
+                disabled={isRunning || !data.health.metered_operations_enabled}
+                onClick={onRequestRun}
+              >
+                {isRunning
+                  ? "Running pipeline…"
+                  : data.health.metered_operations_enabled
+                    ? "Review and run pipeline"
+                    : "Live operations disabled"}
+              </button>
+              {!data.health.metered_operations_enabled && (
+                <p className="muted">
+                  Set ALLOW_METERED_OPERATIONS=true in the backend environment to enable live execution.
+                </p>
+              )}
+            </>
+          )}
+          {runError && (
+            <p className="inline-error" role="alert">{runError}</p>
+          )}
           <div className="pipeline-prerequisites">
             <span><i className={data.health.source_configured ? "dot dot-ready" : "dot"} />{data.health.source_provider} {data.health.source_configured ? "configured" : "not configured"}</span>
             <span><i className={data.health.gemini_configured ? "dot dot-ready" : "dot"} />Gemini {data.health.gemini_configured ? "configured" : "not configured"}</span>
@@ -1057,7 +1207,48 @@ export function PipelinePage({
           )}
         </article>
       </section>
+      <section className="panel quality-card" aria-label="Scheduler health">
+        <span className="eyebrow">Scheduler health</span>
+        <h2>{scheduler.status.replaceAll("_", " ")}</h2>
+        <div className="quality-facts">
+          <span>Owner <b>{scheduler.owner === "render_cron" ? "Render Cron" : scheduler.owner}</b></span>
+          <span>In-process scheduler <b>{scheduler.runtime_enabled ? "enabled" : "disabled"}</b></span>
+          <span>Last run <b>{scheduler.last_run_status || "No run recorded"}</b></span>
+          <span>Last run time <b>{formatDate(scheduler.last_run_at)}</b></span>
+          <span>Last successful run <b>{formatDate(scheduler.last_successful_run_at)}</b></span>
+        </div>
+        {scheduler.status === "external_owner" && (
+          <p className="muted">
+            The API does not control or independently verify the external schedule; this status is based on configuration and persisted pipeline history.
+          </p>
+        )}
+      </section>
       <div className="panel-footnote">The API does not expose step-by-step progress. The status and counts above are taken from its persisted pipeline execution record.</div>
+      {run && run.stage_statuses.length > 0 && (
+        <section className="panel table-panel">
+          <div className="panel-heading">
+            <div><span className="eyebrow">Stage status</span><h2>Execution checkpoints</h2></div>
+          </div>
+          <div className="table-scroll">
+            <table>
+              <thead><tr>
+                <th scope="col">Stage</th>
+                <th scope="col">Status</th>
+                <th scope="col">Timestamp</th>
+              </tr></thead>
+              <tbody>
+                {run.stage_statuses.map((stage, index) => (
+                  <tr key={`${stage.stage}-${stage.timestamp}-${index}`}>
+                    <td>{stage.stage}</td>
+                    <td><StatusPill status={stage.status} /></td>
+                    <td>{formatDate(stage.timestamp)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <section className="panel table-panel">
         <div className="panel-heading">
           <div><span className="eyebrow">Persisted history</span><h2>Recent pipeline runs</h2></div>
@@ -1102,9 +1293,14 @@ export function PipelinePage({
 
 export function SourcesPage({ data }: { data: AppData }) {
   const provenance = data.dashboard.source_provenance;
+  const sourceHealth = data.dashboard.source_health;
   const recentSources = provenance.recent_sources;
   const recentQueries = provenance.recent_queries;
   const platformCounts = Object.entries(provenance.platform_counts).sort((a, b) => b[1] - a[1]);
+  const providerStatuses = Object.entries(sourceHealth.providers);
+  const duplicateAliasCount = data.questionExclusions.filter((exclusion) =>
+    exclusion.reason.startsWith("Duplicate source URL"),
+  ).length;
   return (
     <div className="page-stack">
       {!data.health.source_configured && (
@@ -1125,6 +1321,28 @@ export function SourcesPage({ data }: { data: AppData }) {
             <span>Connection setting <b>{data.health.source_configured ? "configured" : "missing"}</b></span>
             <span>Persisted source records <b>{data.dashboard.source_count}</b></span>
             <span>Storage mode <b>{data.health.storage_mode}</b></span>
+          </div>
+        </article>
+        <article className="panel quality-card">
+          <span className="eyebrow">Source health</span>
+          <h2>{sourceHealth.provider}</h2>
+          <p className="muted">
+            {sourceHealth.last_fetched_at
+              ? `Last request: ${formatDate(sourceHealth.last_fetched_at)}`
+              : "No source request has been recorded."}
+          </p>
+          <div className="quality-facts">
+            <span>Successful requests <b>{sourceHealth.successful_event_count}</b></span>
+            <span>Failed requests <b>{sourceHealth.failed_event_count}</b></span>
+            <span>Quota remaining <b>{sourceHealth.quota_remaining ?? "Unavailable"}</b></span>
+            <span>Last status <b>{sourceHealth.last_status_code ?? "Unavailable"}</b></span>
+            <span>Duplicate URL aliases excluded <b>{duplicateAliasCount}</b></span>
+            {providerStatuses.map(([provider, status]) => (
+              <span key={provider}>
+                {provider} requests <b>{status.successful_event_count}/{status.event_count} succeeded · {status.failed_event_count} failed</b>
+                {status.last_error_code && <small className="muted block">Last error: {status.last_error_code}</small>}
+              </span>
+            ))}
           </div>
         </article>
         <article className="panel quality-card">
@@ -1218,7 +1436,7 @@ export function SourcesPage({ data }: { data: AppData }) {
           </div>
         )}
         <div className="table-footer">
-          Stable-key deduplication is handled by the backend. The current API response does not expose a total duplicate-skip count.
+          Duplicate canonical URLs are retained in storage for audit history but excluded from current question grouping with an explicit reason. Pipeline-run duplicate skips are shown only when recorded in an execution.
         </div>
       </section>
     </div>

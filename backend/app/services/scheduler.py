@@ -11,9 +11,13 @@ from backend.app.services.pipeline import run_pipeline
 logger = logging.getLogger(__name__)
 
 
-def run_scheduled_pipeline(config: Settings = settings) -> object | None:
+def _run_scheduled_pipeline_for_owner(
+    config: Settings,
+    expected_owner: str,
+) -> object | None:
     if (
-        not config.scheduler_enabled
+        config.scheduler_owner != expected_owner
+        or not config.scheduler_enabled
         or not config.allow_metered_operations
         or not config.api_auth_configured
     ):
@@ -23,15 +27,26 @@ def run_scheduled_pipeline(config: Settings = settings) -> object | None:
                 "scheduler_enabled": config.scheduler_enabled,
                 "metered_operations_enabled": config.allow_metered_operations,
                 "api_auth_configured": config.api_auth_configured,
+                "scheduler_owner": config.scheduler_owner,
+                "expected_owner": expected_owner,
             },
         )
         return None
     return run_pipeline()
 
 
+def run_scheduled_pipeline(config: Settings = settings) -> object | None:
+    return _run_scheduled_pipeline_for_owner(config, "render_cron")
+
+
+def _run_apscheduler_pipeline(config: Settings) -> object | None:
+    return _run_scheduled_pipeline_for_owner(config, "apscheduler")
+
+
 def create_scheduler(config: Settings = settings) -> BackgroundScheduler | None:
     if (
-        not config.scheduler_enabled
+        config.scheduler_owner != "apscheduler"
+        or not config.scheduler_enabled
         or not config.allow_metered_operations
         or not config.api_auth_configured
     ):
@@ -41,13 +56,14 @@ def create_scheduler(config: Settings = settings) -> BackgroundScheduler | None:
                 "scheduler_enabled": config.scheduler_enabled,
                 "metered_operations_enabled": config.allow_metered_operations,
                 "api_auth_configured": config.api_auth_configured,
+                "scheduler_owner": config.scheduler_owner,
             },
         )
         return None
 
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(
-        partial(run_scheduled_pipeline, config),
+        partial(_run_apscheduler_pipeline, config),
         trigger=CronTrigger(
             day_of_week=config.pipeline_schedule_day_of_week,
             hour=config.pipeline_schedule_hour_utc,

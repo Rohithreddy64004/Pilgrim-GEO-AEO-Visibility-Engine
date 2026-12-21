@@ -20,8 +20,14 @@ UNSAFE_CLAIMS = (
 
 
 def validate_content_safety(content: str) -> None:
+    content_without_source_titles = re.sub(
+        r"\[[^\]]+\]\(https?://[^/)\s]+\.stackexchange\.com/questions/\d+[^)\s]*\)",
+        "",
+        content,
+        flags=re.IGNORECASE,
+    )
     for pattern in UNSAFE_CLAIMS:
-        if re.search(pattern, content, flags=re.IGNORECASE):
+        if re.search(pattern, content_without_source_titles, flags=re.IGNORECASE):
             raise ValueError(f"Content contains an unsafe or unsupported hair-loss claim: {pattern}")
 
 
@@ -103,11 +109,32 @@ def _recommended_format(question: str) -> str:
     return "FAQ"
 
 
+def _search_intent(question: str) -> str:
+    lowered = question.casefold()
+    if "compare" in lowered or "difference" in lowered:
+        return "Comparison / understanding"
+    if "how" in lowered or "monitor" in lowered or "track" in lowered:
+        return "Practical how-to"
+    return "Informational question"
+
+
+def _target_audience(question: str) -> str:
+    lowered = question.casefold()
+    if "hair loss" in lowered or "shedding" in lowered:
+        return "Adults researching a personal hair-shedding concern"
+    return "Readers seeking cautious, non-diagnostic hair-care education"
+
+
 def build_draft(group: QuestionGroup, synthetic_mode: bool) -> str:
     recommendation_context = (
         f"> Supporting question group: `{group.group_id}` · {group.mentions} source "
         f"mention(s) · latest occurrence {group.latest_date}.\n"
         f"> Recommended format: {_recommended_format(group.question)}.\n"
+        f"> Search intent: {_search_intent(group.question)}.\n"
+        f"> Target audience: {_target_audience(group.question)}.\n"
+        f"> Suggested title: {group.question}\n"
+        "> Meta description: A cautious, source-aware explanation for readers who want "
+        "practical context without a diagnosis or outcome promise.\n"
         "> Content opportunity: answer this recurring question with clear, cautious guidance "
         "grounded in the linked discussions.\n"
         "> Product relevance: No specific Pilgrim product is recommended because this "

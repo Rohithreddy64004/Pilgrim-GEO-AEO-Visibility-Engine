@@ -11,6 +11,7 @@ QUESTION_COLUMNS = ("group_id", "question", "mentions", "latest_date", "example_
 SHARE_COLUMNS = ("run_date", "model", "brand", "answers_mentioning", "total_questions")
 SHARE_EVIDENCE_COLUMNS = (
     "run_id",
+    "question_id",
     "question_set_version",
     "question_index",
     "model",
@@ -20,6 +21,8 @@ SHARE_EVIDENCE_COLUMNS = (
     "brands_mentioned",
     "citation_status",
     "official_cited_brands",
+    "citation_domains",
+    "brand_mention_evidence",
     "source_urls",
     "other_urls",
     "grounding_metadata_available",
@@ -117,6 +120,7 @@ def render_visibility_evidence_csv(records: Iterable[dict]) -> str:
         writer.writerow(
             {
                 "run_id": record.get("run_id", ""),
+                "question_id": record.get("question_id", ""),
                 "question_set_version": record.get("question_set_version", ""),
                 "question_index": record.get("question_index", ""),
                 "model": record.get("model", ""),
@@ -131,6 +135,15 @@ def render_visibility_evidence_csv(records: Iterable[dict]) -> str:
                 "official_cited_brands": json.dumps(
                     record.get("official_cited_brands", []),
                     ensure_ascii=False,
+                ),
+                "citation_domains": json.dumps(
+                    record.get("citation_domains", []),
+                    ensure_ascii=False,
+                ),
+                "brand_mention_evidence": json.dumps(
+                    record.get("brand_mention_evidence", {}),
+                    ensure_ascii=False,
+                    sort_keys=True,
                 ),
                 "source_urls": json.dumps(
                     record.get("grounding_sources", []),

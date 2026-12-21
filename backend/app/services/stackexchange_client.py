@@ -1,5 +1,7 @@
+from html import unescape
 import hashlib
 import logging
+import random
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -18,10 +20,36 @@ logger = logging.getLogger(__name__)
 STACKEXCHANGE_ENDPOINT = "https://api.stackexchange.com/2.3/search"
 STACKEXCHANGE_TOPICS = (
     "hair fall",
+    "hair loss",
+    "hair shedding",
     "hair growth",
+    "hair growth cycle",
     "rosemary oil",
     "hair care",
     "hair thinning",
+    "hair washing",
+    "shampoo",
+    "scalp care",
+    "dandruff",
+    "hair breakage",
+    "hair oil",
+    "hair care routine",
+    "hair care products",
+    "hair follicle",
+    "hair density",
+    "hair texture",
+    "hair styling",
+    "hair dye",
+    "hair conditioner",
+    "hair mask",
+    "hair serum",
+    "hair products",
+    "hair regrowth",
+    "hair root",
+    "hair color",
+    "scalp itching",
+    "scalp dryness",
+    "scalp psoriasis",
 )
 STACKEXCHANGE_API_TERMS = "https://stackoverflow.com/legal/api-terms-of-use"
 _LICENSE_URLS = {
@@ -69,6 +97,11 @@ class StackExchangeClient:
         self.site = site or config.stackexchange_site
         self.page_size = page_size
 
+    def _retry_delay(self, attempt_index: int) -> float:
+        base = min(2**attempt_index, 8)
+        jitter = random.uniform(0.0, self.config.retry_jitter_seconds)
+        return round(base + jitter, 3)
+
     def fetch_topics(
         self,
         topics: tuple[str, ...] = STACKEXCHANGE_TOPICS,
@@ -115,11 +148,11 @@ class StackExchangeClient:
                     except requests.RequestException as error:
                         request_error = error
                         if attempt + 1 < self.config.retry_attempts:
-                            self.sleep(min(2**attempt, 8))
+                            self.sleep(self._retry_delay(attempt))
                             continue
                         break
                     if response.status_code >= 500 and attempt + 1 < self.config.retry_attempts:
-                        self.sleep(min(2**attempt, 8))
+                        self.sleep(self._retry_delay(attempt))
                         continue
                     break
 
@@ -271,6 +304,33 @@ class StackExchangeClient:
         result.discussions = list(sources.values())
         return result
 
+    def fetch_topics_for_sites(
+        self,
+        topics: tuple[str, ...] = STACKEXCHANGE_TOPICS,
+        *,
+        fromdate: int | None = None,
+        sites: tuple[str, ...] | None = None,
+    ) -> SourceFetchResult:
+        """Fetch the same bounded topic set across configured official sites."""
+        result = SourceFetchResult()
+        discussions: dict[str, SourceDiscussion] = {}
+        for site in sites or (self.site,):
+            client = StackExchangeClient(
+                config=self.config,
+                session=self.session,
+                sleep=self.sleep,
+                endpoint=self.endpoint,
+                site=site,
+                page_size=self.page_size,
+            )
+            site_result = client.fetch_topics(topics, fromdate=fromdate)
+            for discussion in site_result.discussions:
+                discussions[discussion.source_id] = discussion
+            result.events.extend(site_result.events)
+            result.warnings.extend(site_result.warnings)
+        result.discussions = list(discussions.values())
+        return result
+
     def _normalize_item(
         self,
         item: dict[str, Any],
@@ -289,16 +349,22 @@ class StackExchangeClient:
         author_name = owner.get("display_name")
         author_url = _http_url(owner.get("link"))
         license_name = item.get("content_license")
-        source_id = f"stackexchange-{self.site}-{question_id}"
+        host = urlparse(source_url).hostname or ""
+        canonical_site = self.site
+        if host.endswith(".stackexchange.com"):
+            canonical_site = host[: -len(".stackexchange.com")]
+        source_id = f"stackexchange-{canonical_site}-{question_id}"
         provenance: dict[str, Any] = {
             "provider": "stackexchange",
             "endpoint": self.endpoint,
-            "site": self.site,
+            "site": canonical_site,
             "topic": topic,
             "fetched_at": fetched_at,
             "request_parameters": request_parameters or {"site": self.site, "intitle": topic},
             "api_terms_url": STACKEXCHANGE_API_TERMS,
         }
+        if canonical_site != self.site:
+            provenance["requested_site"] = self.site
         if isinstance(author_name, str) and author_name:
             provenance["author_name"] = author_name
         if author_url:
@@ -313,10 +379,10 @@ class StackExchangeClient:
             source_id=source_id,
             provider_id=str(question_id),
             source_url=source_url,
-            title=title.strip(),
+            title=unescape(title).strip(),
             text=item.get("body", "") if isinstance(item.get("body"), str) else "",
-            original_question=title.strip(),
-            platform=f"Stack Exchange ({self.site})",
+            original_question=unescape(title).strip(),
+            platform=f"Stack Exchange ({canonical_site})",
             published_at=_iso_date(item.get("creation_date")),
             source_type="stackexchange",
             provenance=provenance,

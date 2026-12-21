@@ -1,6 +1,8 @@
 import re
 import logging
+from html import unescape
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -19,6 +21,7 @@ from backend.app.services.exports import (
 )
 from backend.app.services.gemini_service import GeminiService
 from backend.app.services.pipeline import PipelineRunner
+from backend.app.services.question_scope import SCOPE_RULE_VERSION
 from backend.app.services.visibility import BUYER_QUESTIONS, share_percentage
 from backend.app.services.visibility_runner import run_isolated_sov_evaluation
 from backend.app.security import require_api_auth
@@ -28,6 +31,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_api_auth)])
 public_router = APIRouter(tags=["public-read-only"])
 _SOURCE_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+def _group_has_current_scope(
+    group: dict[str, Any],
+    sources_by_id: dict[str, dict[str, Any]],
+) -> bool:
+    has_stackexchange_source = any(
+        sources_by_id.get(source_id, {}).get("source_type") == "stackexchange"
+        for source_id in group.get("source_ids", [])
+    )
+    return (
+        not has_stackexchange_source
+        or group.get("scope_rule_version") == SCOPE_RULE_VERSION
+    )
 
 
 def _verified_content_drafts(store: Any) -> list[dict[str, Any]]:
@@ -40,17 +57,33 @@ def _verified_content_drafts(store: Any) -> list[dict[str, Any]]:
         group
         for group in store.get_all("question_groups")
         if any(source_id in source_by_id for source_id in group.get("source_ids", []))
+        and _group_has_current_scope(group, source_by_id)
     ]
     group_by_source_id: dict[str, list[dict[str, Any]]] = {}
     for group in groups:
         for source_id in group.get("source_ids", []):
             if source_id in source_by_id:
                 group_by_source_id.setdefault(source_id, []).append(group)
-    source_by_url = {
-        source.get("source_url"): source
-        for source in source_by_id.values()
-        if source.get("source_url")
-    }
+    source_by_url: dict[str, dict[str, Any]] = {}
+    for source in source_by_id.values():
+        source_url = source.get("source_url")
+        if not source_url:
+            continue
+        hostname = urlparse(source_url).hostname or ""
+        host_site = hostname.split(".", maxsplit=1)[0]
+        provenance = source.get("provenance")
+        source_site = provenance.get("site") if isinstance(provenance, dict) else None
+        current = source_by_url.get(source_url)
+        current_provenance = current.get("provenance") if current else None
+        current_site = (
+            current_provenance.get("site")
+            if isinstance(current_provenance, dict)
+            else None
+        )
+        if current is None or (
+            source_site == host_site and current_site != host_site
+        ):
+            source_by_url[source_url] = source
     content_dir = settings.output_dir / "content"
     drafts = []
     for path in sorted(content_dir.glob("*.md")):
@@ -64,8 +97,8 @@ def _verified_content_drafts(store: Any) -> list[dict[str, Any]]:
             source = source_by_url.get(url)
             if source is None:
                 continue
-            if title.strip().casefold() != str(
-                source.get("original_question", "")
+            if title.strip().casefold() != unescape(
+                str(source.get("original_question", ""))
             ).strip().casefold():
                 continue
             for group in group_by_source_id.get(source["source_id"], []):
@@ -155,10 +188,16 @@ def dashboard_metrics() -> dict[str, Any]:
         for source in sources
         if source.get("source_type") in VERIFIED_SOURCE_TYPES and source.get("source_id")
     }
+    source_by_id = {
+        source["source_id"]: source
+        for source in sources
+        if source.get("source_id")
+    }
     groups = [
         group
         for group in store.get_all("question_groups")
         if any(source_id in valid_source_ids for source_id in group.get("source_ids", []))
+        and _group_has_current_scope(group, source_by_id)
     ]
     share_rows = [
         ShareOfVoiceRow.model_validate(
@@ -202,6 +241,115 @@ def dashboard_metrics() -> dict[str, Any]:
         ]
     source_provenance = store.get_all("ingestion_events")
     source_provenance.sort(key=lambda item: item.get("fetched_at", ""), reverse=True)
+    configured_provider_events = [
+        event
+        for event in source_provenance
+        if event.get("provider") == settings.source_provider
+    ]
+    latest_source_event = configured_provider_events[0] if configured_provider_events else None
+    latest_source_metadata = (
+        latest_source_event.get("metadata")
+        if latest_source_event
+        and isinstance(latest_source_event.get("metadata"), dict)
+        else {}
+    )
+    provider_health: dict[str, dict[str, Any]] = {}
+    events_by_provider: dict[str, list[dict[str, Any]]] = {}
+    for event in source_provenance:
+        provider = event.get("provider")
+        if isinstance(provider, str) and provider:
+            events_by_provider.setdefault(provider, []).append(event)
+    for provider, events in events_by_provider.items():
+        latest_event = events[0]
+        metadata = latest_event.get("metadata", {})
+        provider_health[provider] = {
+            "event_count": len(events),
+            "successful_event_count": sum(
+                1 for event in events if event.get("status_code") == 200
+            ),
+            "failed_event_count": sum(
+                1 for event in events if event.get("status_code") != 200
+            ),
+            "last_fetched_at": latest_event.get("fetched_at"),
+            "last_status_code": latest_event.get("status_code"),
+            "last_error_code": latest_event.get("error_code"),
+            "quota_remaining": (
+                metadata.get("quota_remaining")
+                if isinstance(metadata, dict)
+                else None
+            ),
+        }
+    source_health = {
+        "provider": settings.source_provider,
+        "event_count": len(configured_provider_events),
+        "successful_event_count": sum(
+            1
+            for event in configured_provider_events
+            if event.get("status_code") == 200
+        ),
+        "failed_event_count": sum(
+            1
+            for event in configured_provider_events
+            if event.get("status_code") != 200
+        ),
+        "last_fetched_at": (
+            latest_source_event.get("fetched_at") if latest_source_event else None
+        ),
+        "last_status_code": (
+            latest_source_event.get("status_code") if latest_source_event else None
+        ),
+        "last_error_code": (
+            latest_source_event.get("error_code") if latest_source_event else None
+        ),
+        "quota_remaining": latest_source_metadata.get("quota_remaining"),
+        "providers": provider_health,
+    }
+    scheduler_gates_ready = (
+        settings.allow_metered_operations and settings.api_auth_configured
+    )
+    if settings.scheduler_owner == "render_cron":
+        scheduler_status = "external_owner"
+    elif not settings.scheduler_enabled:
+        scheduler_status = "disabled"
+    elif not scheduler_gates_ready:
+        scheduler_status = "blocked"
+    else:
+        scheduler_status = "configured"
+    last_successful_run = next(
+        (
+            run
+            for run in reversed(runs)
+            if run.get("status") == "completed" and run.get("finished_at")
+        ),
+        None,
+    )
+    latest_pipeline_run = runs[-1] if runs else None
+    scheduler_health = {
+        "owner": settings.scheduler_owner,
+        "status": scheduler_status,
+        "runtime_enabled": (
+            settings.scheduler_owner == "apscheduler"
+            and settings.scheduler_enabled
+            and scheduler_gates_ready
+        ),
+        "last_run_status": (
+            latest_pipeline_run.get("status") if latest_pipeline_run else None
+        ),
+        "last_run_at": (
+            (
+                latest_pipeline_run.get("finished_at")
+                or latest_pipeline_run.get("started_at")
+            )
+            if latest_pipeline_run
+            else None
+        ),
+        "last_successful_run_at": (
+            last_successful_run.get("finished_at") if last_successful_run else None
+        ),
+        "last_successful_run_id": (
+            last_successful_run.get("run_id") if last_successful_run else None
+        ),
+    }
     grounded_sources = [
         source for source in sources if source.get("source_type") in VERIFIED_SOURCE_TYPES
     ]
@@ -222,6 +370,7 @@ def dashboard_metrics() -> dict[str, Any]:
     else:
         data_mode = {
             "stackexchange": "Stack Exchange",
+            "reddit": "Reddit",
             "groundsocial": "Groundsocial",
         }.get(next(iter(persisted_source_types)), "Verified public source")
     grounded_sources.sort(
@@ -259,18 +408,20 @@ def dashboard_metrics() -> dict[str, Any]:
             _safe_pipeline_run(run) for run in reversed(runs[-20:])
         ],
         "latest_share_of_voice": latest_visibility,
+        "scheduler_health": scheduler_health,
         "data_mode": data_mode,
         "source_provenance": {
             "provider": settings.source_provider,
-            "endpoint": (
-                "https://api.stackexchange.com/2.3/search"
-                if settings.source_provider == "stackexchange"
-                else "https://api.groundsocial.dev/v1/prism/audience-questions"
-            ),
+            "endpoint": {
+                "stackexchange": "https://api.stackexchange.com/2.3/search",
+                "reddit": "https://oauth.reddit.com/search",
+                "groundsocial": "https://api.groundsocial.dev/v1/prism/audience-questions",
+            }.get(settings.source_provider, "Not configured"),
             "platform_counts": platform_counts,
             "recent_queries": source_provenance[:25],
             "recent_sources": recent_sources,
         },
+        "source_health": source_health,
         "visibility_note": (
             "Share of voice reflects brand mentions in Gemini-generated answers to a fixed "
             "question set. It is not independently verified real-world market visibility."
@@ -300,6 +451,7 @@ def question_groups() -> dict[str, Any]:
         document
         for document in store.get_all("question_groups")
         if any(source_id in sources for source_id in document.get("source_ids", []))
+        and _group_has_current_scope(document, sources)
     ]
     groups = [QuestionGroup.model_validate(document) for document in documents]
     groups.sort(key=lambda group: (-group.rank_score, -group.mentions, group.latest_date))
@@ -353,15 +505,16 @@ def question_groups() -> dict[str, Any]:
 @public_router.get("/exports/questions.csv")
 def export_questions_csv() -> Response:
     store = get_store()
-    sources = {
-        source["source_id"]
+    source_by_id = {
+        source["source_id"]: source
         for source in store.get_all("sources")
         if source.get("source_type") in VERIFIED_SOURCE_TYPES and source.get("source_id")
     }
     groups = [
         QuestionGroup.model_validate(document)
         for document in store.get_all("question_groups")
-        if any(source_id in sources for source_id in document.get("source_ids", []))
+        if any(source_id in source_by_id for source_id in document.get("source_ids", []))
+        and _group_has_current_scope(document, source_by_id)
     ]
     return Response(
         content=render_questions_csv(groups),
@@ -409,6 +562,7 @@ def share_of_voice() -> dict[str, Any]:
                 "question_results": [
                     {
                         "question_index": item.get("question_index", 0),
+                        "question_id": item.get("question_id", ""),
                         "question": item.get("question", ""),
                         "answer_status": item.get("answer_status", "legacy_unverified"),
                         "citation_status": item.get(
@@ -417,6 +571,8 @@ def share_of_voice() -> dict[str, Any]:
                         ),
                         "brands_mentioned": item.get("brands_mentioned", []),
                         "official_cited_brands": item.get("official_cited_brands", []),
+                        "citation_domains": item.get("citation_domains", []),
+                        "brand_mention_evidence": item.get("brand_mention_evidence", {}),
                         "grounding_sources": item.get("grounding_sources", []),
                         "answer_urls": item.get("answer_urls", item.get("citations", [])),
                         "error_type": item.get("error_type"),

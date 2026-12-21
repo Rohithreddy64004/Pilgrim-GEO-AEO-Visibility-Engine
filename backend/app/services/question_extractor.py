@@ -1,4 +1,5 @@
 import hashlib
+from html import unescape
 import json
 import re
 from typing import Any
@@ -34,7 +35,7 @@ class QuestionExtractor:
             mention_id=_mention_id(source.source_id, question),
             source_id=source.source_id,
             provider_id=source.provider_id,
-            original_title=source.title,
+            original_title=unescape(source.title),
             site=site if isinstance(site, str) else "",
             source_url=source.source_url,
             question=question,
@@ -55,7 +56,7 @@ class QuestionExtractor:
         """Create exact, source-backed mentions without invoking an external model."""
         mentions: dict[str, QuestionMention] = {}
         for source in sources:
-            title = source.original_question or source.title
+            title = unescape(source.original_question or source.title)
             if not title:
                 continue
             mention = self._mention(source, title)

@@ -15,6 +15,7 @@ let api;
 let LandingPage;
 let isPublicLandingRoute;
 let verifiedTrendRows;
+let resolvePublicDemoMode;
 const originalFetch = globalThis.fetch;
 
 before(async () => {
@@ -29,6 +30,7 @@ before(async () => {
   LandingPage = (await vite.ssrLoadModule("/src/LandingPage.tsx")).default;
   isPublicLandingRoute = (await vite.ssrLoadModule("/src/routing.ts")).isPublicLandingRoute;
   verifiedTrendRows = (await vite.ssrLoadModule("/src/pages.tsx")).verifiedTrendRows;
+  resolvePublicDemoMode = (await vite.ssrLoadModule("/src/runtime.ts")).resolvePublicDemoMode;
 });
 
 after(async () => {
@@ -49,7 +51,7 @@ test("fetches only public read-only endpoints without authentication", async () 
     });
   };
 
-  await assert.rejects(api.fetchAppData());
+  await assert.rejects(api.fetchAppData(true));
 
   assert.deepEqual(requests.map((request) => request.path), [
     "/health",
@@ -59,6 +61,40 @@ test("fetches only public read-only endpoints without authentication", async () 
     "/content",
   ]);
   assert.ok(requests.every((request) => request.authorization === null));
+});
+
+test("local development performs authenticated check before public data requests", async () => {
+  const requests = [];
+  api.setApiCredentials("test-operator", "test-password");
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    requests.push({
+      path,
+      authorization: new Headers(init?.headers).get("Authorization"),
+    });
+    if (path === "/auth/check") {
+      return new Response(JSON.stringify({ authenticated: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await assert.rejects(api.fetchAppData(false));
+
+  assert.deepEqual(requests.map((request) => request.path), [
+    "/auth/check",
+    "/health",
+    "/dashboard",
+    "/questions",
+    "/share-of-voice",
+    "/content",
+  ]);
+  assert.ok(requests.every((request) => request.authorization?.startsWith("Basic ")));
 });
 
 test("keeps the root and landing-page anchors public while dashboard hashes remain private", () => {
@@ -97,4 +133,11 @@ test("excludes legacy and incomplete SOV rows from verified trends", () => {
     verifiedTrendRows([legacy, incomplete, current], runs),
     [current],
   );
+});
+
+test("defaults development to authenticated workspace and production to public demo", () => {
+  assert.equal(resolvePublicDemoMode(false, undefined), false);
+  assert.equal(resolvePublicDemoMode(false, "false"), false);
+  assert.equal(resolvePublicDemoMode(false, "true"), true);
+  assert.equal(resolvePublicDemoMode(true, "false"), true);
 });

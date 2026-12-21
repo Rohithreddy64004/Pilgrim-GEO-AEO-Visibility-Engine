@@ -1,6 +1,6 @@
 import csv
 import base64
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,7 +22,8 @@ from backend.app.services.exports import QUESTION_COLUMNS, write_questions_csv
 from backend.app.services.gemini_service import GeminiService
 from backend.app.services.pipeline import PipelineRunner
 from backend.app.services.question_extractor import QuestionExtractor
-from backend.app.services.question_grouper import QuestionGrouper
+from backend.app.services.question_grouper import QuestionGrouper, normalize_question
+from backend.app.services.question_scope import SCOPE_RULE_VERSION
 from backend.app.services.visibility import (
     BRANDS,
     VisibilityEvaluator,
@@ -50,6 +51,17 @@ def test_source_deduplication_is_stable(tmp_path):
     assert store.upsert_many("sources", "source_id", [record]) == 1
     assert store.upsert_many("sources", "source_id", [record, record]) == 0
     assert len(store.get_all("sources")) == 1
+
+
+def test_pipeline_lock_prevents_concurrent_owner_and_releases_cleanly(tmp_path):
+    config = Settings(_env_file=None, data_dir=tmp_path / "data")
+    store = DataStore(config)
+
+    assert store.acquire_pipeline_lock("owner-1") is True
+    assert store.acquire_pipeline_lock("owner-2") is False
+    assert store.release_pipeline_lock("owner-1") is True
+    assert store.acquire_pipeline_lock("owner-2") is True
+    assert store.release_pipeline_lock("owner-2") is True
 
 
 def test_question_grouper_combines_similar_questions_and_keeps_source_urls():
@@ -99,6 +111,41 @@ def test_question_grouper_combines_similar_questions_and_keeps_source_urls():
     assert hair_loss_group.confidence is not None
     assert hair_loss_group.grouping_method == "lexical"
     assert len(hair_loss_group.grouping_evidence) == 1
+
+
+def test_question_normalization_is_deterministic_and_reproducible():
+    assert normalize_question("  Why—is my hair FALLING?! ") == (
+        "why is my hair falling"
+    )
+    assert normalize_question("What&#39;s in shampoo?") == "what s in shampoo"
+    mentions = [
+        QuestionMention(
+            mention_id="m1",
+            source_id="s1",
+            question="Why—is my hair FALLING?!",
+            published_at="2026-12-10T00:00:00+00:00",
+            source_type="stackexchange",
+        ),
+        QuestionMention(
+            mention_id="m2",
+            source_id="s2",
+            question="Why is my hair falling?",
+            published_at="2026-12-12T00:00:00+00:00",
+            source_type="stackexchange",
+        ),
+    ]
+
+    first = QuestionGrouper().group(
+        mentions,
+        as_of_date=date(2026, 12, 20),
+    )
+    second = QuestionGrouper().group(
+        mentions,
+        as_of_date=date(2026, 12, 20),
+    )
+
+    assert len(first) == 1
+    assert first[0].group_id == second[0].group_id
 
 
 def test_question_grouper_uses_embeddings_for_semantic_similarity():
@@ -170,6 +217,33 @@ def test_question_grouper_counts_distinct_source_records():
     assert group.mentions == 1
     assert group.source_ids == ["same-source"]
     assert group.platform_distribution == {"Stack Exchange (medicalsciences)": 1}
+
+
+def test_question_grouper_deduplicates_exact_stackexchange_crossposts_for_frequency():
+    mentions = [
+        QuestionMention(
+            mention_id=f"m{index}",
+            source_id=f"stackexchange-{site}-{index}",
+            source_url=f"https://{site}.stackexchange.com/questions/{index}/hair-loss",
+            original_title="How should I monitor hair loss?",
+            question="How should I monitor hair loss?",
+            published_at="2026-12-18T00:00:00+00:00",
+            source_type="stackexchange",
+            platform=f"Stack Exchange ({site})",
+            site=site,
+            provenance={"site": site},
+        )
+        for index, site in enumerate(
+            ("health", "medicalsciences", "medicalsciences"),
+            start=1,
+        )
+    ]
+
+    [group] = QuestionGrouper().group(mentions)
+
+    assert group.mentions == 2
+    assert len(group.source_ids) == 3
+    assert len(group.example_urls) == 3
 
 
 def test_question_extraction_preserves_source_question_and_provenance():
@@ -337,8 +411,17 @@ def test_content_drafts_are_safe_source_grounded_and_exactly_three(tmp_path):
         assert "https://source.example/post/" in draft
         assert "Content opportunity" in draft
         assert "no verified product catalog" in draft
+        assert "Search intent" in draft
+        assert "Target audience" in draft
+        assert "Suggested title" in draft
+        assert "Meta description" in draft
     with pytest.raises(ValueError, match="unsafe or unsupported"):
         validate_content_safety("This product will regrow hair.")
+    validate_content_safety(
+        "Original source title: "
+        "[Onion juice and hair regrowth]"
+        "(https://medicalsciences.stackexchange.com/questions/12702/example)"
+    )
     synthetic_draft = build_draft(groups[0], synthetic_mode=True)
     assert "synthetic sample questions" in synthetic_draft
     assert "no source discussion URLs" in synthetic_draft
@@ -387,6 +470,87 @@ def test_empty_pipeline_run_preserves_existing_csv_outputs(tmp_path):
 
     assert questions_csv.read_text(encoding="utf-8") == "existing question data\n"
     assert visibility_csv.read_text(encoding="utf-8") == "existing visibility data\n"
+
+
+def test_pipeline_cancellation_stops_after_ingestion_and_records_stage(tmp_path):
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        demo_mode=True,
+        data_dir=tmp_path / "data",
+        output_dir=tmp_path / "output",
+    )
+    runner = PipelineRunner(config=config, store=DataStore(config))
+    runner.cancel()
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        runner.run()
+
+    store = DataStore(config)
+    persisted = store.get_all("pipeline_runs")[0]
+    assert persisted["status"] == "failed"
+    assert persisted["stage_statuses"][0]["stage"] == "ingestion"
+    assert persisted["stage_statuses"][0]["status"] == "running"
+
+
+def test_stackexchange_pipeline_processing_does_not_call_gemini(tmp_path):
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        demo_mode=True,
+        data_dir=tmp_path / "data",
+        output_dir=tmp_path / "output",
+    )
+    store = DataStore(config)
+    store.upsert_many(
+        "sources",
+        "source_id",
+        [
+            SourceDiscussion(
+                source_id=f"stackexchange-medicalsciences-{index}",
+                provider_id=str(index),
+                source_url=f"https://medicalsciences.stackexchange.com/questions/{index}/hair",
+                title=title,
+                original_question=title,
+                published_at=f"2024-01-0{index}T00:00:00+00:00",
+                source_type="stackexchange",
+                platform="Stack Exchange (medicalsciences)",
+                provenance={"site": "medicalsciences"},
+            ).model_dump(mode="json")
+            for index, title in enumerate(
+                (
+                    "How can I choose a gentle shampoo for a dry scalp?",
+                    "What should I ask about persistent hair shedding?",
+                    "Does daily hair washing cause hair fall?",
+                ),
+                start=1,
+            )
+        ],
+    )
+
+    class NoCallGemini:
+        configured = True
+        model = "offline-guard"
+
+        def generate_text(self, _prompt):
+            raise AssertionError("Stack Exchange title extraction must not call Gemini.")
+
+        def embed_texts(self, _texts):
+            raise AssertionError("Stack Exchange grouping must not call Gemini.")
+
+        def generate_content_response(self, _prompt):
+            raise AssertionError("SOV is disabled for this pipeline run.")
+
+    run = PipelineRunner(config=config, store=store, gemini=NoCallGemini()).run()
+
+    assert run.questions_extracted == 3
+    assert run.question_groups == 3
+    assert run.content_drafts == 3
+    current_groups = store.get_all("question_groups")
+    assert all(
+        group["scope_rule_version"] == SCOPE_RULE_VERSION
+        for group in current_groups
+    )
 
 
 def test_api_health_reports_configuration(monkeypatch):
@@ -515,6 +679,24 @@ def test_csv_export_endpoints_use_persisted_verified_data(monkeypatch):
                         "latest_date": "2026-12-19",
                         "example_urls": ["https://health.example/questions/1"],
                         "source_ids": ["real-1"],
+                        "scope_rule_version": SCOPE_RULE_VERSION,
+                    },
+                    {
+                        "group_id": "stale-version-group",
+                        "question": "Previously included duplicate-source group?",
+                        "mentions": 99,
+                        "latest_date": "2026-12-19",
+                        "example_urls": ["https://health.example/questions/1"],
+                        "source_ids": ["real-1"],
+                        "scope_rule_version": "stackexchange-haircare-v6",
+                    },
+                    {
+                        "group_id": "stale-stackexchange-group",
+                        "question": "Previously included out-of-scope question?",
+                        "mentions": 99,
+                        "latest_date": "2026-12-19",
+                        "example_urls": ["https://health.example/questions/1"],
+                        "source_ids": ["real-1"],
                     },
                     {
                         "group_id": "synthetic-group",
@@ -551,6 +733,8 @@ def test_csv_export_endpoints_use_persisted_verified_data(monkeypatch):
     assert len(question_rows) == 1
     assert question_rows[0]["group_id"] == "real-group"
     assert "synthetic-group" not in questions.text
+    assert "stale-stackexchange-group" not in questions.text
+    assert "stale-version-group" not in questions.text
     visibility_reader = csv.DictReader(visibility.text.splitlines())
     assert tuple(visibility_reader.fieldnames or ()) == (
         "run_date",
@@ -566,15 +750,17 @@ def test_content_api_hides_drafts_not_grounded_in_current_source_groups(monkeypa
     content_dir = tmp_path / "content"
     content_dir.mkdir()
     (content_dir / "draft-01.md").write_text(
-        "# Editorial hair-shedding guide\n\n"
+        "# Shampoo mystery water\n\n"
         "Original Stack Exchange title: "
-        "[What can I do about hair shedding?](https://source.example/post/1)\n",
+        "[What's in my shampoo mystery water?]"
+        "(https://medicalsciences.stackexchange.com/questions/184036/whats-in-my-shampoo-mystery-water)\n",
         encoding="utf-8",
     )
     (content_dir / "draft-02.md").write_text(
         "# Unsupported question?\n\n"
         "Original Stack Exchange title: "
-        "[Unsupported question?](https://source.example/post/1)\n",
+        "[Unsupported question?]"
+        "(https://medicalsciences.stackexchange.com/questions/184036/whats-in-my-shampoo-mystery-water)\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(settings, "output_dir", tmp_path)
@@ -584,16 +770,25 @@ def test_content_api_hides_drafts_not_grounded_in_current_source_groups(monkeypa
             records = {
                 "sources": [
                     {
-                        "source_id": "source-1",
-                        "source_type": "groundsocial",
-                        "source_url": "https://source.example/post/1",
-                        "original_question": "What can I do about hair shedding?",
-                    }
+                        "source_id": "source-medicalsciences-1",
+                        "source_type": "stackexchange",
+                        "source_url": "https://medicalsciences.stackexchange.com/questions/184036/whats-in-my-shampoo-mystery-water",
+                        "original_question": "What&#39;s in my shampoo mystery water?",
+                        "provenance": {"site": "medicalsciences"},
+                    },
+                    {
+                        "source_id": "source-health-alias-1",
+                        "source_type": "stackexchange",
+                        "source_url": "https://medicalsciences.stackexchange.com/questions/184036/whats-in-my-shampoo-mystery-water",
+                        "original_question": "What&#39;s in my shampoo mystery water?",
+                        "provenance": {"site": "health"},
+                    },
                 ],
                 "question_groups": [
                     {
-                        "question": "What can I do about hair shedding?",
-                        "source_ids": ["source-1"],
+                        "question": "What's in my shampoo mystery water?",
+                        "source_ids": ["source-medicalsciences-1"],
+                        "scope_rule_version": SCOPE_RULE_VERSION,
                     }
                 ],
             }
@@ -606,7 +801,9 @@ def test_content_api_hides_drafts_not_grounded_in_current_source_groups(monkeypa
     assert response.status_code == 200
     drafts = response.json()["drafts"]
     assert [draft["file"] for draft in drafts] == ["draft-01.md"]
-    assert drafts[0]["sources"] == ["https://source.example/post/1"]
+    assert drafts[0]["sources"] == [
+        "https://medicalsciences.stackexchange.com/questions/184036/whats-in-my-shampoo-mystery-water"
+    ]
 
 
 def test_questions_api_exposes_collection_summary_and_exclusion_provenance(monkeypatch):
@@ -630,6 +827,7 @@ def test_questions_api_exposes_collection_summary_and_exclusion_provenance(monke
             "mentions": 1,
             "latest_date": "2026-01-01",
             "source_ids": [f"stackexchange-source-{index}"],
+            "scope_rule_version": SCOPE_RULE_VERSION,
         }
         for index in range(3)
     ]
@@ -723,6 +921,24 @@ def test_manual_pipeline_endpoint_returns_execution_status(monkeypatch):
 
 def test_dashboard_exposes_groundsocial_query_provenance(monkeypatch):
     monkeypatch.setattr(settings, "source_provider", "groundsocial")
+    monkeypatch.setattr(settings, "scheduler_enabled", False)
+    monkeypatch.setattr(settings, "scheduler_owner", "apscheduler")
+    historical_runs = [
+        PipelineRun(
+            run_id="partial-run",
+            started_at="2026-12-18T00:00:00+00:00",
+            finished_at="2026-12-18T00:01:00+00:00",
+            status="partial",
+            source_mode="stackexchange",
+        ).model_dump(mode="json"),
+        PipelineRun(
+            run_id="completed-run",
+            started_at="2026-12-19T00:00:00+00:00",
+            finished_at="2026-12-19T00:01:00+00:00",
+            status="completed",
+            source_mode="stackexchange",
+        ).model_dump(mode="json"),
+    ]
 
     class FakeStore:
         def get_all(self, collection_name):
@@ -756,7 +972,7 @@ def test_dashboard_exposes_groundsocial_query_provenance(monkeypatch):
                     {"group_id": "legacy-group", "source_ids": ["legacy-synthetic"]},
                 ],
                 "share_of_voice": [],
-                "pipeline_runs": [],
+                "pipeline_runs": historical_runs,
                 "ingestion_events": [
                     {
                         "event_id": "event-1",
@@ -766,7 +982,16 @@ def test_dashboard_exposes_groundsocial_query_provenance(monkeypatch):
                         "fetched_at": "2026-12-20T00:00:00+00:00",
                         "status_code": 200,
                         "result_count": 1,
-                    }
+                    },
+                    {
+                        "event_id": "event-2",
+                        "provider": "stackexchange",
+                        "endpoint": "https://api.stackexchange.com/2.3/search",
+                        "fetched_at": "2026-12-21T00:00:00+00:00",
+                        "status_code": 429,
+                        "error_code": "quota_exhausted",
+                        "metadata": {"quota_remaining": 0},
+                    },
                 ],
             }
             return records.get(collection_name, [])
@@ -780,13 +1005,62 @@ def test_dashboard_exposes_groundsocial_query_provenance(monkeypatch):
     assert payload["source_count"] == 1
     assert payload["question_group_count"] == 1
     assert payload["source_provenance"]["provider"] == "groundsocial"
-    assert payload["source_provenance"]["recent_queries"][0]["status_code"] == 200
+    assert payload["source_provenance"]["recent_queries"][0]["status_code"] == 429
     assert payload["source_provenance"]["platform_counts"] == {"reddit": 1}
     recent_source = payload["source_provenance"]["recent_sources"][0]
     assert recent_source["source_id"] == "groundsocial-source-1"
     assert recent_source["provider_id"] == "provider-source-1"
     assert recent_source["question"] == "What should I ask about hair fall?"
     assert recent_source["request_id"] == "request-1"
+    assert payload["source_health"]["provider"] == "groundsocial"
+    assert payload["source_health"]["event_count"] == 1
+    assert payload["source_health"]["successful_event_count"] == 1
+    assert payload["source_health"]["failed_event_count"] == 0
+    assert payload["source_health"]["providers"]["stackexchange"] == {
+        "event_count": 1,
+        "successful_event_count": 0,
+        "failed_event_count": 1,
+        "last_fetched_at": "2026-12-21T00:00:00+00:00",
+        "last_status_code": 429,
+        "last_error_code": "quota_exhausted",
+        "quota_remaining": 0,
+    }
+    assert payload["scheduler_health"] == {
+        "owner": "apscheduler",
+        "status": "disabled",
+        "runtime_enabled": False,
+        "last_run_status": "completed",
+        "last_run_at": "2026-12-19T00:01:00+00:00",
+        "last_successful_run_at": "2026-12-19T00:01:00+00:00",
+        "last_successful_run_id": "completed-run",
+    }
+
+
+def test_dashboard_reports_external_scheduler_owner_without_claiming_runtime_enabled(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "scheduler_owner", "render_cron")
+    monkeypatch.setattr(settings, "scheduler_enabled", True)
+    monkeypatch.setattr(settings, "allow_metered_operations", True)
+
+    class EmptyStore:
+        def get_all(self, _collection_name):
+            return []
+
+    monkeypatch.setattr(api_routes, "get_store", lambda: EmptyStore())
+    with TestClient(app, headers=_AUTH_HEADERS) as client:
+        response = client.get("/dashboard")
+
+    assert response.status_code == 200
+    assert response.json()["scheduler_health"] == {
+        "owner": "render_cron",
+        "status": "external_owner",
+        "runtime_enabled": False,
+        "last_run_status": None,
+        "last_run_at": None,
+        "last_successful_run_at": None,
+        "last_successful_run_id": None,
+    }
 
 
 def test_dashboard_data_mode_uses_persisted_sources_and_labels_historical_run(
@@ -1031,7 +1305,39 @@ def test_incremental_stackexchange_ingestion_deduplicates_and_appends_new_stable
     }
 
 
-def test_missing_groundsocial_key_does_not_create_synthetic_records(tmp_path):
+def test_force_full_stackexchange_ingestion_uses_all_sites_without_fromdate(tmp_path):
+    config = Settings(
+        _env_file=None,
+        source_provider="stackexchange",
+        stackexchange_site="medicalsciences",
+        stackexchange_sites="medicalsciences,biology",
+        data_dir=tmp_path / "data",
+        output_dir=tmp_path / "output",
+    )
+    store = DataStore(config)
+
+    class FakeStackExchangeClient:
+        endpoint = "https://api.stackexchange.com/2.3/search"
+
+        def __init__(self):
+            self.calls = []
+
+        def fetch_topics_for_sites(self, *args, **kwargs):
+            self.calls.append(kwargs)
+            return SourceFetchResult()
+
+    client = FakeStackExchangeClient()
+    runner = PipelineRunner(config=config, store=store, source_client=client)
+
+    runner.ingest_sources(force_full=True)
+
+    assert client.calls == [{
+        "fromdate": None,
+        "sites": ("medicalsciences", "biology"),
+    }]
+
+
+def test_groundsocial_is_disabled_and_cannot_be_selected(tmp_path):
     config = Settings(
         _env_file=None,
         groundsocial_api_key=None,
@@ -1044,12 +1350,9 @@ def test_missing_groundsocial_key_does_not_create_synthetic_records(tmp_path):
     )
     store = DataStore(config)
 
-    run = PipelineRunner(config=config, store=store).run()
+    with pytest.raises(RuntimeError, match="Groundsocial is disabled"):
+        PipelineRunner(config=config, store=store)
 
-    assert run.source_mode == "groundsocial_unconfigured"
-    assert run.sources_added == 0
-    assert run.question_groups == 0
-    assert run.content_drafts == 0
     assert store.get_all("sources") == []
     assert store.get_all("question_mentions") == []
     assert not list((tmp_path / "output" / "content").glob("*.md"))

@@ -1,5 +1,6 @@
 import logging
 import uuid
+from threading import Event
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,6 +20,8 @@ from backend.app.services.gemini_service import GeminiService
 from backend.app.services.groundsocial_client import GroundsocialClient, GroundsocialFetchResult
 from backend.app.services.question_extractor import QuestionExtractor
 from backend.app.services.question_grouper import QuestionGrouper
+from backend.app.services.question_processing import process_persisted_stackexchange_questions
+from backend.app.services.reddit_client import RedditClient
 from backend.app.services.stackexchange_client import StackExchangeClient
 from backend.app.services.visibility import BRANDS
 from backend.app.services.visibility_runner import run_isolated_sov_evaluation
@@ -47,9 +50,13 @@ class PipelineRunner:
         elif config.source_provider == "stackexchange":
             self.source_client = StackExchangeClient(config=config)
             self.source_provider = "stackexchange"
+        elif config.source_provider == "reddit":
+            self.source_client = RedditClient(config=config)
+            self.source_provider = "reddit"
         else:
-            self.source_client = GroundsocialClient(config=config)
-            self.source_provider = "groundsocial"
+            raise RuntimeError(
+                "Groundsocial is disabled and must not be used by the pipeline."
+            )
         self.groundsocial_client = self.source_client
         self.gemini = gemini or GeminiService(
             config.gemini_api_key,
@@ -57,8 +64,40 @@ class PipelineRunner:
             embedding_model=config.gemini_embedding_model,
             retry_attempts=config.retry_attempts,
         )
+        self.cancel_event = Event()
 
-    def _collect_sources(self) -> tuple[GroundsocialFetchResult, str, list[str]]:
+    def cancel(self) -> None:
+        self.cancel_event.set()
+
+    def _cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    @staticmethod
+    def _record_stage(
+        run: PipelineRun,
+        stage: str,
+        status: str,
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        entry: dict[str, Any] = {
+            "stage": stage,
+            "status": status,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        if details:
+            entry.update(details)
+        run.stage_statuses.append(entry)
+
+    def _raise_if_cancelled(self, run: PipelineRun) -> None:
+        if self._cancelled():
+            raise RuntimeError("Pipeline execution was cancelled.")
+
+    def _collect_sources(
+        self,
+        *,
+        force_full: bool = False,
+    ) -> tuple[GroundsocialFetchResult, str, list[str]]:
         if self.config.demo_mode:
             return (
                 GroundsocialFetchResult(),
@@ -74,8 +113,14 @@ class PipelineRunner:
                 "groundsocial_unconfigured",
                 ["GROUNDSOCIAL_API_KEY is unavailable; no audience data was collected."],
             )
+        if self.source_provider == "reddit" and not self.config.reddit_configured:
+            return (
+                GroundsocialFetchResult(),
+                "reddit_unconfigured",
+                ["Official Reddit OAuth credentials are unavailable; no request was made."],
+            )
         if self.source_provider == "stackexchange":
-            latest_published = max(
+            latest_published = None if force_full else max(
                 (
                     self._to_epoch(document.get("published_at"))
                     for document in self.store.get_all("sources")
@@ -84,9 +129,18 @@ class PipelineRunner:
                 ),
                 default=None,
             )
-            result = self.source_client.fetch_topics(
-                fromdate=int(latest_published) if latest_published is not None else None
-            )
+            fetch_for_sites = getattr(self.source_client, "fetch_topics_for_sites", None)
+            if callable(fetch_for_sites):
+                result = fetch_for_sites(
+                    fromdate=int(latest_published) if latest_published is not None else None,
+                    sites=self.config.stackexchange_site_list,
+                )
+            else:
+                result = self.source_client.fetch_topics(
+                    fromdate=int(latest_published) if latest_published is not None else None
+                )
+        elif self.source_provider == "reddit":
+            result = self.source_client.fetch_topics()
         else:
             result = self.source_client.fetch_topics()
         return result, self.source_provider, list(result.warnings)
@@ -103,8 +157,8 @@ class PipelineRunner:
             parsed = parsed.replace(tzinfo=timezone.utc)
         return parsed.timestamp()
 
-    def ingest_sources(self) -> dict[str, Any]:
-        result, mode, warnings = self._collect_sources()
+    def ingest_sources(self, *, force_full: bool = False) -> dict[str, Any]:
+        result, mode, warnings = self._collect_sources(force_full=force_full)
         unique_sources = {source.source_id: source for source in result.discussions}
         existing_sources = {
             document["source_id"]: document
@@ -165,7 +219,7 @@ class PipelineRunner:
         if not pending:
             return 0
 
-        mentions = QuestionExtractor(self.gemini).extract(pending)
+        mentions = QuestionExtractor().extract_source_titles(pending)
         self.store.upsert_many(
             "question_mentions",
             "mention_id",
@@ -181,6 +235,16 @@ class PipelineRunner:
         return len(mentions)
 
     def _build_groups(self) -> list[QuestionGroup]:
+        if self.source_provider == "stackexchange":
+            result = process_persisted_stackexchange_questions(
+                self.store,
+                self.config.output_dir,
+            )
+            return [
+                QuestionGroup.model_validate(group)
+                for group in result["groups"]
+            ]
+
         mentions = [
             QuestionMention.model_validate(document)
             for document in self.store.get_all("question_mentions")
@@ -257,9 +321,28 @@ class PipelineRunner:
             started_at=started,
             status="running",
         )
+        lock_owner = uuid.uuid4().hex
+        if not self.store.acquire_pipeline_lock(lock_owner):
+            run.status = "failed"
+            run.error = "Another pipeline execution is already active."
+            run.finished_at = datetime.now(timezone.utc).isoformat()
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
+            return run
         self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
         try:
+            self._record_stage(run, "ingestion", "running")
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             ingestion = self.ingest_sources()
+            self._raise_if_cancelled(run)
+            self._record_stage(
+                run,
+                "ingestion",
+                "completed",
+                details={
+                    "sources_seen": ingestion["sources_seen"],
+                    "sources_added": ingestion["sources_added"],
+                },
+            )
             run.source_mode = ingestion["source_mode"]
             run.sources_added = ingestion["sources_added"]
             run.duplicates_skipped = max(
@@ -270,10 +353,30 @@ class PipelineRunner:
                 if warning not in run.warnings:
                     run.warnings.append(warning)
 
+            self._record_stage(run, "extraction", "running")
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             run.questions_extracted = self._extract_unprocessed()
+            self._raise_if_cancelled(run)
+            self._record_stage(
+                run,
+                "extraction",
+                "completed",
+                details={"questions_extracted": run.questions_extracted},
+            )
+            self._record_stage(run, "grouping", "running")
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             groups = self._build_groups()
+            self._raise_if_cancelled(run)
+            self._record_stage(
+                run,
+                "grouping",
+                "completed",
+                details={"question_groups": len(groups)},
+            )
             run.question_groups = len(groups)
 
+            self._record_stage(run, "visibility", "running")
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             if (
                 self.gemini.configured
                 and self.config.allow_metered_operations
@@ -316,8 +419,24 @@ class PipelineRunner:
                 ]
                 if existing_rows:
                     write_share_of_voice_csv(existing_rows, self.config.output_dir)
+            self._raise_if_cancelled(run)
+            self._record_stage(
+                run,
+                "visibility",
+                "completed",
+                details={"visibility_rows": run.visibility_rows},
+            )
 
+            self._record_stage(run, "content", "running")
+            self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             drafts = generate_content_drafts(groups, self.config.output_dir, synthetic_mode=False)
+            self._raise_if_cancelled(run)
+            self._record_stage(
+                run,
+                "content",
+                "completed",
+                details={"content_drafts": len(drafts)},
+            )
             run.content_drafts = len(drafts)
             if len(drafts) != 3:
                 run.warnings.append(
@@ -325,6 +444,12 @@ class PipelineRunner:
                     "source-linked question groups are not available."
                 )
             run.status = "partial" if run.warnings else "completed"
+            self._record_stage(
+                run,
+                "completion",
+                run.status,
+                details={"warnings": len(run.warnings)},
+            )
             run.finished_at = datetime.now(timezone.utc).isoformat()
             self.store.upsert("pipeline_runs", "run_id", run.model_dump(mode="json"))
             logger.info(
@@ -349,6 +474,8 @@ class PipelineRunner:
                 extra={"run_id": run.run_id, "exception_type": type(error).__name__},
             )
             raise
+        finally:
+            self.store.release_pipeline_lock(lock_owner)
 
 
 def run_pipeline() -> PipelineRun:

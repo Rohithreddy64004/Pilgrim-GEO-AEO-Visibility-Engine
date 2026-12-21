@@ -1,10 +1,10 @@
 services:
   - type: web
     name: pilgrim-geo-api
-    runtime: python
+    runtime: docker
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /health
     autoDeploy: false
     envVars:
@@ -16,6 +16,8 @@ services:
         value: stackexchange
       - key: STACKEXCHANGE_SITE
         value: medicalsciences
+      - key: STACKEXCHANGE_SITES
+        value: biology,chemistry,skeptics
       - key: STACKEXCHANGE_MAX_PAGES
         value: 1
       - key: ALLOW_METERED_OPERATIONS
@@ -24,8 +26,12 @@ services:
         value: false
       - key: SCHEDULER_ENABLED
         value: false
+      - key: SCHEDULER_OWNER
+        value: render_cron
       - key: RETRY_ATTEMPTS
         value: 3
+      - key: RETRY_JITTER_SECONDS
+        value: 0.25
       - key: REQUEST_TIMEOUT_SECONDS
         value: 20
       - key: MONGODB_URI
@@ -35,6 +41,7 @@ services:
       - key: API_AUTH_PASSWORD
         sync: false
       - key: CORS_ORIGINS
+        # Set only the exact deployed Firebase Hosting origin in Render.
         sync: false
       - key: GEMINI_API_KEY
         sync: false
@@ -44,7 +51,7 @@ services:
     runtime: python
     plan: free
     schedule: "0 9 * * 1"
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements-backend.txt
     startCommand: python -c "from backend.app.services.scheduler import run_scheduled_pipeline; run_scheduled_pipeline()"
     envVars:
       - key: APP_ENVIRONMENT
@@ -55,16 +62,22 @@ services:
         value: stackexchange
       - key: STACKEXCHANGE_SITE
         value: medicalsciences
+      - key: STACKEXCHANGE_SITES
+        value: biology,chemistry,skeptics
       - key: STACKEXCHANGE_MAX_PAGES
         value: 1
       - key: ALLOW_METERED_OPERATIONS
-        value: true
+        value: false
       - key: ALLOW_SOV_EVALUATION
         value: false
       - key: SCHEDULER_ENABLED
-        value: true
+        value: false
+      - key: SCHEDULER_OWNER
+        value: render_cron
       - key: RETRY_ATTEMPTS
         value: 3
+      - key: RETRY_JITTER_SECONDS
+        value: 0.25
       - key: REQUEST_TIMEOUT_SECONDS
         value: 20
       - key: MONGODB_URI
@@ -74,6 +87,7 @@ services:
       - key: API_AUTH_PASSWORD
         sync: false
       - key: CORS_ORIGINS
+        # Set only the exact deployed Firebase Hosting origin in Render.
         sync: false
       - key: GEMINI_API_KEY
         sync: false

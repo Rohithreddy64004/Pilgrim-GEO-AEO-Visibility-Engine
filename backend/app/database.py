@@ -2,11 +2,13 @@ import json
 import logging
 import os
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Any
 
 from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 
 from backend.app.config import Settings, settings
 
@@ -152,6 +154,88 @@ class DataStore:
                     records[position] = document
             self._save_local(data)
         return inserted
+
+    def acquire_pipeline_lock(
+        self,
+        owner: str,
+        *,
+        ttl_seconds: int = 1800,
+    ) -> bool:
+        now = datetime.now(timezone.utc)
+        expires_at = now + timedelta(seconds=ttl_seconds)
+        lock_document = {
+            "lock_id": "pilgrim_geo_pipeline",
+            "owner": owner,
+            "expires_at": expires_at.isoformat(),
+        }
+        if self._database is not None:
+            collection = self._collection("pipeline_locks", "lock_id")
+            updated = collection.update_one(
+                {
+                    "lock_id": "pilgrim_geo_pipeline",
+                    "expires_at": {"$lt": now.isoformat()},
+                },
+                {"$set": lock_document},
+            )
+            if updated.matched_count:
+                return True
+            try:
+                collection.insert_one(lock_document)
+            except DuplicateKeyError:
+                return False
+            return True
+
+        with self._lock:
+            data = self._load_local()
+            records = data.setdefault("pipeline_locks", [])
+            existing = next(
+                (
+                    record
+                    for record in records
+                    if record.get("lock_id") == "pilgrim_geo_pipeline"
+                ),
+                None,
+            )
+            if existing is not None:
+                try:
+                    existing_expiry = datetime.fromisoformat(
+                        str(existing.get("expires_at", "")).replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    existing_expiry = datetime.min.replace(tzinfo=timezone.utc)
+                if existing_expiry >= now:
+                    return False
+                records.remove(existing)
+            records.append(lock_document)
+            self._save_local(data)
+            return True
+
+    def release_pipeline_lock(self, owner: str) -> bool:
+        if self._database is not None:
+            collection = self._collection("pipeline_locks", "lock_id")
+            result = collection.delete_one(
+                {
+                    "lock_id": "pilgrim_geo_pipeline",
+                    "owner": owner,
+                }
+            )
+            return result.deleted_count == 1
+
+        with self._lock:
+            data = self._load_local()
+            records = data.setdefault("pipeline_locks", [])
+            matching = [
+                record
+                for record in records
+                if record.get("lock_id") == "pilgrim_geo_pipeline"
+                and record.get("owner") == owner
+            ]
+            if not matching:
+                return False
+            for record in matching:
+                records.remove(record)
+            self._save_local(data)
+            return True
 
     def close(self) -> None:
         if self._client is not None:
